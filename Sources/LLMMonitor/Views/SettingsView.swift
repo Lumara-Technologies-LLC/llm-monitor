@@ -6,7 +6,7 @@ struct SettingsView: View {
 
     @State private var draft: AppConfig
     @State private var newEndpointName: String = ""
-    @State private var newEndpointKind: CustomRemoteEndpoint.Kind = .openAICompatible
+    @State private var newEndpointKind: CustomRemoteEndpoint.Kind = .prometheusGPU
     @State private var newEndpointURL: String = ""
     @State private var validationFeedback: ValidationFeedback?
     @State private var saveStatusMessage: String?
@@ -39,7 +39,7 @@ struct SettingsView: View {
             HStack(spacing: 10) {
                 Button("Reset Defaults") {
                     draft = AppConfig.default
-                    viewModel.updateConfig(draft)
+                    viewModel.updateConfig(draft, triggerRefresh: true)
                     validationFeedback = nil
                     saveStatusMessage = "Reset to defaults"
                 }
@@ -60,7 +60,7 @@ struct SettingsView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
         }
-        .frame(width: 540, height: 620)
+        .frame(minWidth: 520, idealWidth: 560, minHeight: 560, idealHeight: 660)
         .onAppear {
             draft = viewModel.config
             saveStatusMessage = nil
@@ -71,14 +71,19 @@ struct SettingsView: View {
     }
 
     private var pollingSection: some View {
-        SectionCard(title: "Polling & Timeouts") {
+        SectionCard(
+            title: "Polling & Timeouts",
+            subtitle: "Refresh cadence for local and remote collectors",
+            icon: "timer",
+            accent: Theme.coolStart
+        ) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text("Poll Interval")
                         .font(.callout)
                     Spacer()
                     Text("\(Int(draft.pollIntervalSeconds.rounded()))s")
-                        .font(.callout.monospacedDigit().weight(.medium))
+                        .font(.callout.monospacedDigit().weight(.semibold))
                 }
                 Slider(value: $draft.pollIntervalSeconds, in: 3...120, step: 1)
 
@@ -87,7 +92,7 @@ struct SettingsView: View {
                         .font(.callout)
                     Spacer()
                     Text(String(format: "%.1fs", draft.requestTimeoutSeconds))
-                        .font(.callout.monospacedDigit().weight(.medium))
+                        .font(.callout.monospacedDigit().weight(.semibold))
                 }
                 Slider(value: $draft.requestTimeoutSeconds, in: 1...15, step: 0.5)
             }
@@ -95,12 +100,17 @@ struct SettingsView: View {
     }
 
     private var scopesSection: some View {
-        SectionCard(title: "Monitoring Scopes") {
-            VStack(alignment: .leading, spacing: 6) {
+        SectionCard(
+            title: "Monitoring Scopes",
+            subtitle: "Choose which telemetry collectors run",
+            icon: "checklist",
+            accent: Theme.coolEnd
+        ) {
+            VStack(alignment: .leading, spacing: 7) {
                 Toggle("Local Apple Silicon GPU (IOKit)", isOn: $draft.enableLocalGPU)
-                Toggle("Local LLM Runtimes (Ollama, MTPLX, LM Studio)", isOn: $draft.enableLocalRuntimes)
-                Toggle("Remote GPU Fleet & Direct Nodes", isOn: $draft.enableRemoteFleet)
-                Toggle("Cloud Usage & Local AI Tool Telemetry", isOn: $draft.enableCloudUsage)
+                Toggle("Local LLM Runtimes & Open AI Apps", isOn: $draft.enableLocalRuntimes)
+                Toggle("Remote GPU Fleet, DCGM Exporters & Direct Nodes", isOn: $draft.enableRemoteFleet)
+                Toggle("Cloud Usage & Model Limits Telemetry", isOn: $draft.enableCloudUsage)
                 Toggle("Passive Cloud API Reachability Probes (No Keys)", isOn: $draft.enableCloudReachabilityProbe)
                     .disabled(!draft.enableCloudUsage)
             }
@@ -109,9 +119,14 @@ struct SettingsView: View {
     }
 
     private var floatingWidgetSection: some View {
-        SectionCard(title: "Floating Widget") {
-            VStack(alignment: .leading, spacing: 6) {
-                Toggle("Show Floating Widget on Launch", isOn: $draft.showFloatingWidgetOnLaunch)
+        SectionCard(
+            title: "Floating HUD",
+            subtitle: "Always-on-top translucent desktop widget",
+            icon: "pip.fill",
+            accent: Color(red: 0.48, green: 0.42, blue: 0.96)
+        ) {
+            VStack(alignment: .leading, spacing: 7) {
+                Toggle("Show Floating HUD on Launch", isOn: $draft.showFloatingWidgetOnLaunch)
                 Toggle("Compact 3-Row Mode", isOn: $draft.floatingWidgetCompact)
                 Toggle("Currently Visible", isOn: $viewModel.isFloatingWidgetVisible)
             }
@@ -120,69 +135,88 @@ struct SettingsView: View {
     }
 
     private var builtInEndpointsSection: some View {
-        SectionCard(title: "Primary Fleet Dashboard (Optional)") {
+        SectionCard(
+            title: "Primary Fleet Dashboard (Optional)",
+            subtitle: "Aggregated multi-host GPU & routing overview",
+            icon: "server.rack",
+            accent: Color(red: 0.46, green: 0.76, blue: 0.18)
+        ) {
             VStack(alignment: .leading, spacing: 8) {
-                endpointField(label: "Fleet Dashboard", placeholder: "http://192.168.1.10:8765", text: $draft.fleetDashboardURL)
-                Text("Optional JSON overview endpoint exposing /api/overview, /api/usage, /api/routing, and /api/nodes.")
+                endpointField(
+                    label: "Fleet Dashboard",
+                    placeholder: "http://192.168.1.10:8765",
+                    text: $draft.fleetDashboardURL
+                )
+                Text("Optional JSON fleet overview endpoint exposing /api/overview, /api/usage, /api/routing, and /api/nodes. Leave empty if you only monitor direct DCGM exporters or vLLM/Ollama nodes below.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
     private var customEndpointsSection: some View {
         SectionCard(
-            title: "Custom Remote Endpoints",
-            subtitle: "\(draft.customEndpoints.count) configured"
+            title: "Remote Nodes & GPU Exporters",
+            subtitle: "\(draft.customEndpoints.count) configured",
+            icon: "network",
+            accent: Theme.warmStart
         ) {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 10) {
                 if draft.customEndpoints.isEmpty {
-                    Text("No custom endpoints added.")
+                    Text("No custom nodes or GPU exporters added yet.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
-                    ForEach($draft.customEndpoints) { $endpoint in
-                        HStack(spacing: 8) {
-                            Toggle("", isOn: $endpoint.enabled)
-                                .labelsHidden()
-                            VStack(alignment: .leading, spacing: 1) {
-                                HStack(spacing: 6) {
-                                    Text(endpoint.name)
-                                        .font(.callout.weight(.medium))
-                                    Text(Formatters.endpointKindTitle(endpoint.kind))
-                                        .font(.caption2)
+                    VStack(alignment: .leading, spacing: 7) {
+                        ForEach($draft.customEndpoints) { $endpoint in
+                            HStack(spacing: 8) {
+                                Toggle("", isOn: $endpoint.enabled)
+                                    .labelsHidden()
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 6) {
+                                        Text(endpoint.name)
+                                            .font(.callout.weight(.semibold))
+                                        Text(Formatters.endpointKindTitle(endpoint.kind))
+                                            .font(.caption2.weight(.medium))
+                                            .foregroundStyle(.secondary)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 1.5)
+                                            .background(
+                                                Capsule(style: .continuous)
+                                                    .fill(Color.primary.opacity(0.07))
+                                            )
+                                    }
+                                    Text(endpoint.baseURL)
+                                        .font(.caption2.monospaced())
                                         .foregroundStyle(.secondary)
-                                        .padding(.horizontal, 5)
-                                        .padding(.vertical, 1)
-                                        .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.06)))
+                                        .lineLimit(1)
                                 }
-                                Text(endpoint.baseURL)
-                                    .font(.caption2.monospaced())
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
+                                Spacer()
+                                Button(role: .destructive) {
+                                    draft.customEndpoints.removeAll { $0.id == endpoint.id }
+                                    viewModel.updateConfig(draft, triggerRefresh: true)
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .font(.caption)
+                                }
+                                .buttonStyle(.borderless)
+                                .help("Remove Endpoint")
                             }
-                            Spacer()
-                            Button(role: .destructive) {
-                                draft.customEndpoints.removeAll { $0.id == endpoint.id }
-                                viewModel.updateConfig(draft)
-                            } label: {
-                                Image(systemName: "trash")
-                                    .font(.caption)
-                            }
-                            .buttonStyle(.borderless)
+                            .padding(.vertical, 2)
                         }
                     }
                 }
 
                 Divider().opacity(0.4)
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Add Custom Endpoint")
+                VStack(alignment: .leading, spacing: 7) {
+                    Text("Add Remote Endpoint")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
 
                     HStack(spacing: 8) {
-                        TextField("Name (e.g. Lab vLLM)", text: $newEndpointName)
+                        TextField(namePlaceholder(for: newEndpointKind), text: $newEndpointName)
                             .textFieldStyle(.roundedBorder)
                         Picker("Kind", selection: $newEndpointKind) {
                             ForEach(CustomRemoteEndpoint.Kind.allCases, id: \.self) { kind in
@@ -190,12 +224,13 @@ struct SettingsView: View {
                             }
                         }
                         .labelsHidden()
-                        .frame(width: 155)
+                        .frame(width: 175)
                     }
 
                     HStack(spacing: 8) {
-                        TextField("http://100.x.x.x:8000", text: $newEndpointURL)
+                        TextField(urlPlaceholder(for: newEndpointKind), text: $newEndpointURL)
                             .textFieldStyle(.roundedBorder)
+                            .font(.callout.monospaced())
                             .onChange(of: newEndpointURL) { _, newValue in
                                 validateDraftURLPreview(newValue)
                             }
@@ -205,16 +240,21 @@ struct SettingsView: View {
                         .disabled(newEndpointURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
 
+                    Text(helperDescription(for: newEndpointKind))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
                     if let validationFeedback {
                         switch validationFeedback {
                         case .success(let msg):
                             Label(msg, systemImage: "checkmark.circle.fill")
                                 .font(.caption)
-                                .foregroundStyle(.green)
+                                .foregroundStyle(Theme.color(for: .online))
                         case .error(let msg):
                             Label(msg, systemImage: "exclamationmark.triangle.fill")
                                 .font(.caption)
-                                .foregroundStyle(.red)
+                                .foregroundStyle(Theme.color(for: .offline))
                         }
                     }
                 }
@@ -222,12 +262,59 @@ struct SettingsView: View {
         }
     }
 
+    private func namePlaceholder(for kind: CustomRemoteEndpoint.Kind) -> String {
+        switch kind {
+        case .prometheusGPU: return "Name (e.g. Lab GPU Exporter)"
+        case .fleetDashboard: return "Name (e.g. Primary Fleet)"
+        case .vllm: return "Name (e.g. Lab vLLM)"
+        case .ollama: return "Name (e.g. Lab Ollama)"
+        case .gateway: return "Name (e.g. LLM Gateway)"
+        case .openAICompatible: return "Name (e.g. Inference Server)"
+        case .hermesDashboard: return "Name (e.g. Agent Dashboard)"
+        case .healthJSON: return "Name (e.g. Health Endpoint)"
+        }
+    }
+
+    private func urlPlaceholder(for kind: CustomRemoteEndpoint.Kind) -> String {
+        switch kind {
+        case .prometheusGPU: return "http://host:9400/metrics"
+        case .fleetDashboard: return "http://host:8765"
+        case .vllm: return "http://host:8000"
+        case .ollama: return "http://host:11434"
+        case .gateway: return "http://host:4000"
+        case .openAICompatible: return "http://host:8000"
+        case .hermesDashboard: return "http://host:8080"
+        case .healthJSON: return "http://host:8080/health"
+        }
+    }
+
+    private func helperDescription(for kind: CustomRemoteEndpoint.Kind) -> String {
+        switch kind {
+        case .prometheusGPU:
+            return "DCGM or Prometheus GPU exporter (e.g. http://host:9400/metrics) for per-GPU utilization, VRAM, temperature, power, and clock telemetry."
+        case .fleetDashboard:
+            return "Fleet Dashboard JSON service exposing /api/overview, /api/usage, /api/routing, and /api/nodes."
+        case .vllm:
+            return "vLLM server exposing /v1/models and Prometheus /metrics for KV cache utilization and active/waiting queues."
+        case .ollama:
+            return "Ollama server exposing /api/tags and /api/ps for loaded models and VRAM."
+        case .gateway:
+            return "LLM Gateway exposing routing lanes, active models, and health."
+        case .openAICompatible:
+            return "Any OpenAI-compatible inference server exposing /v1/models."
+        case .hermesDashboard:
+            return "Agent dashboard JSON health and activity endpoint."
+        case .healthJSON:
+            return "Generic JSON health endpoint for latency and reachability monitoring."
+        }
+    }
+
     private func endpointField(label: String, placeholder: String = "http://...", text: Binding<String>) -> some View {
         HStack(spacing: 8) {
             Text(label)
-                .font(.caption)
+                .font(.caption.weight(.medium))
                 .foregroundStyle(.secondary)
-                .frame(width: 115, alignment: .leading)
+                .frame(width: 110, alignment: .leading)
             TextField(placeholder, text: text)
                 .textFieldStyle(.roundedBorder)
                 .font(.caption.monospaced())
@@ -241,7 +328,7 @@ struct SettingsView: View {
             return
         }
         guard let url = URL(string: trimmed) else {
-            validationFeedback = .error("Enter a valid URL (e.g. http://100.x.x.x:8000).")
+            validationFeedback = .error("Enter a valid URL (e.g. \(urlPlaceholder(for: newEndpointKind))).")
             return
         }
         switch AllowlistPolicy.validateCustomEndpointURL(url) {
@@ -255,7 +342,7 @@ struct SettingsView: View {
     private func addCustomEndpoint() {
         let trimmedURL = newEndpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let parsed = URL(string: trimmedURL) else {
-            validationFeedback = .error("Enter a valid URL (e.g. http://100.x.x.x:8000).")
+            validationFeedback = .error("Enter a valid URL (e.g. \(urlPlaceholder(for: newEndpointKind))).")
             return
         }
 
@@ -270,11 +357,11 @@ struct SettingsView: View {
                 enabled: true
             )
             draft.customEndpoints.append(endpoint)
-            viewModel.updateConfig(draft)
+            viewModel.updateConfig(draft, triggerRefresh: true)
             newEndpointName = ""
             newEndpointURL = ""
             validationFeedback = .success("Added \(resolvedName)")
-            saveStatusMessage = "Saved custom endpoint"
+            saveStatusMessage = "Saved & refreshing"
         case .failure(let error):
             validationFeedback = .error(error.localizedDescription)
         }
@@ -298,7 +385,7 @@ struct SettingsView: View {
             }
         }
 
-        viewModel.updateConfig(draft)
-        saveStatusMessage = "Saved"
+        viewModel.updateConfig(draft, triggerRefresh: true)
+        saveStatusMessage = "Saved & refreshing"
     }
 }

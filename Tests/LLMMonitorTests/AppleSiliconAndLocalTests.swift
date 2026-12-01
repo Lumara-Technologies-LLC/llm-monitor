@@ -288,4 +288,61 @@ final class AppleSiliconAndLocalTests: XCTestCase {
             XCTAssertNotEqual(reading.pressure, .unknown)
         }
     }
+
+    func testProcessClassificationAndAgentGrouping() throws {
+        let rawEntries: [SystemLocalHardwareReader.RawProcessEntry] = [
+            // Runtimes
+            .init(pid: 101, name: "ollama", path: "/usr/local/bin/ollama"),
+            .init(pid: 102, name: "llama-server", path: "/opt/homebrew/bin/llama-server"),
+            .init(pid: 103, name: "mlx_lm.server", path: "/opt/venv/bin/mlx_lm.server"),
+            .init(pid: 104, name: "tabby", path: "/usr/local/bin/tabby"),
+            // Agents with helper subprocesses
+            .init(pid: 205, name: "Cursor Helper (Renderer)", path: "/Applications/Cursor.app/Contents/Frameworks/Cursor Helper (Renderer).app/Contents/MacOS/Cursor Helper (Renderer)"),
+            .init(pid: 201, name: "Cursor", path: "/Applications/Cursor.app/Contents/MacOS/Cursor"),
+            .init(pid: 206, name: "Cursor Helper (GPU)", path: "/Applications/Cursor.app/Contents/Frameworks/Cursor Helper (GPU).app/Contents/MacOS/Cursor Helper (GPU)"),
+            .init(pid: 301, name: "Claude", path: "/Applications/Claude.app/Contents/MacOS/Claude"),
+            .init(pid: 302, name: "Claude Helper (Renderer)", path: "/Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper"),
+            .init(pid: 401, name: "Codex", path: "/Applications/Codex.app/Contents/MacOS/Codex"),
+            .init(pid: 402, name: "ChatGPT", path: "/Applications/ChatGPT.app/Contents/MacOS/ChatGPT"),
+            .init(pid: 501, name: "omp", path: "/usr/local/bin/omp"),
+            // Excluded system helpers and self
+            .init(pid: 901, name: "LLMMonitor", path: "/Applications/LLMMonitor.app/Contents/MacOS/LLMMonitor"),
+            .init(pid: 902, name: "CursorUIViewService", path: "/System/Library/CoreServices/CursorUIViewService.app/Contents/MacOS/CursorUIViewService"),
+            .init(pid: 903, name: "MTLCompilerService", path: "/System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService"),
+            .init(pid: 904, name: "AudioComponentRegistrar", path: "/System/Library/Frameworks/AudioToolbox.framework/XPCServices/AudioComponentRegistrar.xpc/Contents/MacOS/AudioComponentRegistrar"),
+            .init(pid: 905, name: "textcomposerd", path: "/usr/libexec/textcomposerd")
+        ]
+
+        let grouped = SystemLocalHardwareReader.classifyAndGroupProcesses(rawEntries)
+
+        let runtimes = grouped.filter { $0.category == "runtime" }
+        XCTAssertEqual(runtimes.count, 4)
+        XCTAssertTrue(runtimes.allSatisfy { $0.instanceCount == 1 })
+
+        let agents = grouped.filter { $0.category == "agent" }
+        XCTAssertEqual(agents.count, 4)
+
+        let cursor = try XCTUnwrap(agents.first { $0.name == "Cursor" })
+        XCTAssertEqual(cursor.category, "agent")
+        XCTAssertEqual(cursor.id, 201)
+        XCTAssertEqual(cursor.instanceCount, 3)
+
+        let claude = try XCTUnwrap(agents.first { $0.name == "Claude" })
+        XCTAssertEqual(claude.category, "agent")
+        XCTAssertEqual(claude.id, 301)
+        XCTAssertEqual(claude.instanceCount, 2)
+
+        let codex = try XCTUnwrap(agents.first { $0.name == "Codex / ChatGPT" })
+        XCTAssertEqual(codex.category, "agent")
+        XCTAssertEqual(codex.instanceCount, 2)
+
+        let omp = try XCTUnwrap(agents.first { $0.name == "OMP" })
+        XCTAssertEqual(omp.category, "agent")
+        XCTAssertEqual(omp.id, 501)
+        XCTAssertEqual(omp.instanceCount, 1)
+
+        // None of the excluded processes should appear
+        let excludedPIDs: Set<Int32> = [901, 902, 903, 904, 905]
+        XCTAssertTrue(grouped.allSatisfy { !excludedPIDs.contains($0.id) })
+    }
 }

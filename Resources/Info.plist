@@ -33,5 +33,7 @@
         <key>NSAllowsLocalNetworking</key>
         <true/>
     </dict>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>LLMMonitor connects to local, LAN, and private-network LLM servers and GPU dashboards you configure to display live GPU and model telemetry.</string>
 </dict>
 </plist>

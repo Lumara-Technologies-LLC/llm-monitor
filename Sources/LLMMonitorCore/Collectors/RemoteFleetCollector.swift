@@ -78,11 +78,11 @@ public actor RemoteFleetCollector: TelemetryCollector {
         let shouldPollNodes = (pollCount == 1) || forceNodesRefresh || (pollCount % 3 == 0)
 
         let baseTimeout = config.requestTimeoutSeconds
-        let overviewTimeout = min(max(baseTimeout * 2.0, 5.5), 10.0)
-        let usageTimeout = min(baseTimeout * 1.34, 4.0)
-        let routingTimeout = min(baseTimeout * 1.67, 5.0)
-        let nodesTimeout = min(baseTimeout * 2.5, 7.0)
-        let directTimeout = min(baseTimeout, 2.5)
+        let overviewTimeout = min(max(baseTimeout * 4.0, 12.0), 20.0)
+        let usageTimeout = min(max(baseTimeout * 2.5, 8.0), 15.0)
+        let routingTimeout = min(max(baseTimeout * 2.0, 6.0), 12.0)
+        let nodesTimeout = min(max(baseTimeout * 3.0, 10.0), 15.0)
+        let directTimeout = min(max(baseTimeout * 1.5, 4.0), 8.0)
 
         let builtInKeys = builtInCanonicalHostPortKeys(config: config)
         let discovered = configDiscovery.discover(
@@ -114,14 +114,24 @@ public actor RemoteFleetCollector: TelemetryCollector {
             lastNodesSuccessAt = now
         }
 
-        let resolvedHosts: [RemoteHostGPUSummary]
+        let baseHosts: [RemoteHostGPUSummary]
         if !cachedHosts.isEmpty {
-            resolvedHosts = cachedHosts
+            baseHosts = cachedHosts
         } else if !fleet.overviewHostsFallback.isEmpty {
-            resolvedHosts = fleet.overviewHostsFallback
+            baseHosts = fleet.overviewHostsFallback
         } else {
-            resolvedHosts = []
+            baseHosts = []
         }
+
+        var seenHostKeys = Set(baseHosts.map { $0.host.lowercased() })
+        var addedPromHosts: [RemoteHostGPUSummary] = []
+        for promHost in direct.prometheusHosts {
+            let key = promHost.host.lowercased()
+            if seenHostKeys.insert(key).inserted {
+                addedPromHosts.append(promHost)
+            }
+        }
+        let resolvedHosts = baseHosts + addedPromHosts
 
         let totalGPUs: Int
         let totalVRAMUsedMiB: Double
@@ -130,13 +140,13 @@ public actor RemoteFleetCollector: TelemetryCollector {
         let totalPowerCapW: Double
         let maxTempC: Double
 
-        if let summary = fleet.gpuSummary {
-            totalGPUs = summary.totalGPUs
-            totalVRAMUsedMiB = summary.vramUsedMiB
-            totalVRAMTotalMiB = summary.vramTotalMiB
-            totalPowerDrawW = summary.powerDrawW
-            totalPowerCapW = summary.powerCapW
-            maxTempC = summary.maxTempC
+        if let summary = fleet.gpuSummary, summary.totalGPUs > 0 || resolvedHosts.isEmpty {
+            totalGPUs = summary.totalGPUs + addedPromHosts.reduce(0) { $0 + $1.gpuCount }
+            totalVRAMUsedMiB = summary.vramUsedMiB + addedPromHosts.reduce(0) { $0 + $1.vramUsedMiB }
+            totalVRAMTotalMiB = summary.vramTotalMiB + addedPromHosts.reduce(0) { $0 + $1.vramTotalMiB }
+            totalPowerDrawW = summary.powerDrawW + addedPromHosts.reduce(0) { $0 + $1.powerDrawW }
+            totalPowerCapW = summary.powerCapW + addedPromHosts.reduce(0) { $0 + $1.powerCapW }
+            maxTempC = max(summary.maxTempC, addedPromHosts.map(\.maxTempC).max() ?? 0)
         } else {
             totalGPUs = resolvedHosts.reduce(0) { $0 + $1.gpuCount }
             totalVRAMUsedMiB = resolvedHosts.reduce(0) { $0 + $1.vramUsedMiB }
@@ -453,7 +463,72 @@ public actor RemoteFleetCollector: TelemetryCollector {
             }
         }
 
-        if anySubSuccess {
+        // Parse /api/nodes (when polled) or emit cached nodes status before finalizing dashboard health
+        var nodesSucceeded = false
+        let nodesSource: SourceStatus
+        if let nodesRes {
+            switch nodesRes {
+            case .success(let response):
+                if response.statusCode == 200,
+                   let json = try? JSONSerialization.jsonObject(with: response.data) as? [String: Any],
+                   let nodes = Self.parseNodes(json["nodes"]) {
+                    nodesSucceeded = true
+                    latencies.append(response.latencyMs)
+                    result.freshHosts = nodes
+                    nodesSource = SourceStatus(
+                        id: "fleet-nodes",
+                        name: "Fleet GPU Nodes",
+                        scope: .remote,
+                        health: .online,
+                        latencyMs: response.latencyMs,
+                        lastSuccessAt: now,
+                        message: "\(nodes.count) hosts"
+                    )
+                } else {
+                    let msg = response.statusCode == 200
+                        ? "Malformed /api/nodes JSON"
+                        : "/api/nodes HTTP \(response.statusCode)"
+                    let health: SourceHealth = cachedHosts.isEmpty ? .offline : .degraded
+                    let suffix = cachedHosts.isEmpty ? "" : " (using cached hosts)"
+                    nodesSource = SourceStatus(
+                        id: "fleet-nodes",
+                        name: "Fleet GPU Nodes",
+                        scope: .remote,
+                        health: health,
+                        latencyMs: response.latencyMs,
+                        lastSuccessAt: lastNodesSuccessAt,
+                        message: "\(msg)\(suffix)"
+                    )
+                }
+            case .failure(let error):
+                let detail = Self.conciseError(error)
+                let health: SourceHealth = cachedHosts.isEmpty ? .offline : .degraded
+                let suffix = cachedHosts.isEmpty ? "" : " (cached \(cachedHosts.count) hosts)"
+                nodesSource = SourceStatus(
+                    id: "fleet-nodes",
+                    name: "Fleet GPU Nodes",
+                    scope: .remote,
+                    health: health,
+                    lastSuccessAt: lastNodesSuccessAt,
+                    message: "\(detail)\(suffix)"
+                )
+            }
+        } else {
+            let health: SourceHealth = cachedHosts.isEmpty ? .degraded : .online
+            let message = cachedHosts.isEmpty
+                ? "Awaiting next nodes refresh"
+                : "Cached (\(cachedHosts.count) hosts)"
+            nodesSource = SourceStatus(
+                id: "fleet-nodes",
+                name: "Fleet GPU Nodes",
+                scope: .remote,
+                health: health,
+                lastSuccessAt: lastNodesSuccessAt,
+                message: message
+            )
+        }
+
+        if anySubSuccess || nodesSucceeded {
             lastDashboardSuccessAt = now
         }
 
@@ -466,10 +541,16 @@ public actor RemoteFleetCollector: TelemetryCollector {
         if anySubSuccess && subFailures.isEmpty {
             dashboardHealth = .online
             dashboardMessage = "\(result.activeModels.count) active models"
-        } else if anySubSuccess || usedCachedFallback {
+        } else if anySubSuccess || usedCachedFallback || nodesSucceeded {
             dashboardHealth = .degraded
             let baseMessage = subFailures.joined(separator: "; ")
-            dashboardMessage = usedCachedFallback ? "\(baseMessage) (using cached data)" : baseMessage
+            if usedCachedFallback {
+                dashboardMessage = "\(baseMessage) (using cached data)"
+            } else if !anySubSuccess && nodesSucceeded {
+                dashboardMessage = baseMessage.isEmpty ? "Nodes online" : "\(baseMessage) (nodes online)"
+            } else {
+                dashboardMessage = baseMessage
+            }
         } else {
             dashboardHealth = .offline
             dashboardMessage = subFailures.first ?? "Unreachable"
@@ -482,79 +563,11 @@ public actor RemoteFleetCollector: TelemetryCollector {
                 scope: .remote,
                 health: dashboardHealth,
                 latencyMs: dashboardAvgLatency,
-                lastSuccessAt: anySubSuccess ? now : (usedCachedFallback ? lastDashboardSuccessAt : nil),
+                lastSuccessAt: (anySubSuccess || nodesSucceeded) ? now : (usedCachedFallback ? lastDashboardSuccessAt : nil),
                 message: dashboardMessage
             )
         )
-
-        // Parse /api/nodes (when polled) or emit cached nodes status
-        if let nodesRes {
-            switch nodesRes {
-            case .success(let response):
-                if response.statusCode == 200,
-                   let json = try? JSONSerialization.jsonObject(with: response.data) as? [String: Any],
-                   let nodes = Self.parseNodes(json["nodes"]) {
-                    result.freshHosts = nodes
-                    result.sources.append(
-                        SourceStatus(
-                            id: "fleet-nodes",
-                            name: "Fleet GPU Nodes",
-                            scope: .remote,
-                            health: .online,
-                            latencyMs: response.latencyMs,
-                            lastSuccessAt: now,
-                            message: "\(nodes.count) hosts"
-                        )
-                    )
-                } else {
-                    let msg = response.statusCode == 200
-                        ? "Malformed /api/nodes JSON"
-                        : "/api/nodes HTTP \(response.statusCode)"
-                    let health: SourceHealth = cachedHosts.isEmpty ? .offline : .degraded
-                    let suffix = cachedHosts.isEmpty ? "" : " (using cached hosts)"
-                    result.sources.append(
-                        SourceStatus(
-                            id: "fleet-nodes",
-                            name: "Fleet GPU Nodes",
-                            scope: .remote,
-                            health: health,
-                            latencyMs: response.latencyMs,
-                            lastSuccessAt: lastNodesSuccessAt,
-                            message: "\(msg)\(suffix)"
-                        )
-                    )
-                }
-            case .failure(let error):
-                let detail = Self.conciseError(error)
-                let health: SourceHealth = cachedHosts.isEmpty ? .offline : .degraded
-                let suffix = cachedHosts.isEmpty ? "" : " (cached \(cachedHosts.count) hosts)"
-                result.sources.append(
-                    SourceStatus(
-                        id: "fleet-nodes",
-                        name: "Fleet GPU Nodes",
-                        scope: .remote,
-                        health: health,
-                        lastSuccessAt: lastNodesSuccessAt,
-                        message: "\(detail)\(suffix)"
-                    )
-                )
-            }
-        } else {
-            let health: SourceHealth = cachedHosts.isEmpty ? .degraded : .online
-            let message = cachedHosts.isEmpty
-                ? "Awaiting next nodes refresh"
-                : "Cached (\(cachedHosts.count) hosts)"
-            result.sources.append(
-                SourceStatus(
-                    id: "fleet-nodes",
-                    name: "Fleet GPU Nodes",
-                    scope: .remote,
-                    health: health,
-                    lastSuccessAt: lastNodesSuccessAt,
-                    message: message
-                )
-            )
-        }
+        result.sources.append(nodesSource)
 
         return result
     }
@@ -565,6 +578,7 @@ public actor RemoteFleetCollector: TelemetryCollector {
         case gateway
         case vllm
         case ollama
+        case prometheusGPU
         case speaches
         case hermesDashboard
         case openAICompatible
@@ -580,12 +594,18 @@ public actor RemoteFleetCollector: TelemetryCollector {
         let kind: DirectTargetKind
     }
 
+    private struct DirectProbeOutput: Sendable {
+        let node: RemoteServerNodeStatus
+        let source: SourceStatus
+        let gpuHosts: [RemoteHostGPUSummary]
+    }
+
     private func pollDirectAndDiscoveredNodes(
         config: AppConfig,
         discoveredRemoteURLs: [URL],
         timeout: TimeInterval,
         now: Date
-    ) async -> (nodes: [RemoteServerNodeStatus], sources: [SourceStatus]) {
+    ) async -> (nodes: [RemoteServerNodeStatus], sources: [SourceStatus], prometheusHosts: [RemoteHostGPUSummary]) {
         var targets: [DirectTarget] = []
         var seenKeys = builtInCanonicalHostPortKeys(config: config)
         for endpoint in config.customEndpoints where endpoint.enabled {
@@ -607,6 +627,8 @@ public actor RemoteFleetCollector: TelemetryCollector {
                 kind = .ollama
             case .vllm:
                 kind = .vllm
+            case .prometheusGPU:
+                kind = .prometheusGPU
             case .hermesDashboard:
                 kind = .hermesDashboard
             case .healthJSON:
@@ -639,14 +661,14 @@ public actor RemoteFleetCollector: TelemetryCollector {
             )
         }
 
-        var indexed: [(Int, RemoteServerNodeStatus, SourceStatus)] = []
+        var indexed: [(Int, DirectProbeOutput)] = []
         indexed.reserveCapacity(targets.count)
 
-        await withTaskGroup(of: (Int, RemoteServerNodeStatus, SourceStatus).self) { group in
+        await withTaskGroup(of: (Int, DirectProbeOutput).self) { group in
             for (index, target) in targets.enumerated() {
                 group.addTask {
-                    let (node, source) = await self.probeDirectTarget(target, timeout: timeout, now: now)
-                    return (index, node, source)
+                    let output = await self.probeDirectTarget(target, timeout: timeout, now: now)
+                    return (index, output)
                 }
             }
 
@@ -656,14 +678,17 @@ public actor RemoteFleetCollector: TelemetryCollector {
         }
 
         indexed.sort { $0.0 < $1.0 }
-        return (indexed.map(\.1), indexed.map(\.2))
+        let nodes = indexed.map(\.1.node)
+        let sources = indexed.map(\.1.source)
+        let promHosts = indexed.flatMap(\.1.gpuHosts)
+        return (nodes, sources, promHosts)
     }
 
     private func probeDirectTarget(
         _ target: DirectTarget,
         timeout: TimeInterval,
         now: Date
-    ) async -> (RemoteServerNodeStatus, SourceStatus) {
+    ) async -> DirectProbeOutput {
         guard let baseURL = URL(string: target.baseURLString) else {
             let node = RemoteServerNodeStatus(
                 id: target.id,
@@ -679,28 +704,39 @@ public actor RemoteFleetCollector: TelemetryCollector {
                 health: .offline,
                 message: "Invalid URL"
             )
-            return (node, source)
+            return DirectProbeOutput(node: node, source: source, gpuHosts: [])
         }
 
         switch target.kind {
         case .gateway:
-            return await probeGateway(target: target, baseURL: baseURL, timeout: timeout, now: now)
+            let (node, source) = await probeGateway(target: target, baseURL: baseURL, timeout: timeout, now: now)
+            return DirectProbeOutput(node: node, source: source, gpuHosts: [])
         case .vllm:
-            return await probeVLLM(target: target, baseURL: baseURL, timeout: timeout, now: now)
+            let (node, source) = await probeVLLM(target: target, baseURL: baseURL, timeout: timeout, now: now)
+            return DirectProbeOutput(node: node, source: source, gpuHosts: [])
         case .ollama:
-            return await probeRemoteOllama(target: target, baseURL: baseURL, timeout: timeout, now: now)
+            let (node, source) = await probeRemoteOllama(target: target, baseURL: baseURL, timeout: timeout, now: now)
+            return DirectProbeOutput(node: node, source: source, gpuHosts: [])
+        case .prometheusGPU:
+            return await probePrometheusGPU(target: target, baseURL: baseURL, timeout: timeout, now: now)
         case .speaches:
-            return await probeSimpleHealth(target: target, baseURL: baseURL, path: "/health", timeout: timeout, now: now)
+            let (node, source) = await probeSimpleHealth(target: target, baseURL: baseURL, path: "/health", timeout: timeout, now: now)
+            return DirectProbeOutput(node: node, source: source, gpuHosts: [])
         case .hermesDashboard:
-            return await probeHermesHealth(target: target, baseURL: baseURL, timeout: timeout, now: now)
+            let (node, source) = await probeHermesHealth(target: target, baseURL: baseURL, timeout: timeout, now: now)
+            return DirectProbeOutput(node: node, source: source, gpuHosts: [])
         case .openAICompatible:
-            return await probeOpenAIModels(target: target, baseURL: baseURL, timeout: timeout, now: now)
+            let (node, source) = await probeOpenAIModels(target: target, baseURL: baseURL, timeout: timeout, now: now)
+            return DirectProbeOutput(node: node, source: source, gpuHosts: [])
         case .discoveredOpenAI:
-            return await probeDiscoveredOpenAI(target: target, baseURL: baseURL, timeout: timeout, now: now)
+            let (node, source) = await probeDiscoveredOpenAI(target: target, baseURL: baseURL, timeout: timeout, now: now)
+            return DirectProbeOutput(node: node, source: source, gpuHosts: [])
         case .customFleetDashboard:
-            return await probeCustomFleetDashboard(target: target, baseURL: baseURL, timeout: timeout, now: now)
+            let (node, source) = await probeCustomFleetDashboard(target: target, baseURL: baseURL, timeout: timeout, now: now)
+            return DirectProbeOutput(node: node, source: source, gpuHosts: [])
         case .healthJSON:
-            return await probeSimpleHealth(target: target, baseURL: baseURL, path: "/health", timeout: timeout, now: now)
+            let (node, source) = await probeSimpleHealth(target: target, baseURL: baseURL, path: "/health", timeout: timeout, now: now)
+            return DirectProbeOutput(node: node, source: source, gpuHosts: [])
         }
     }
 
@@ -1201,23 +1237,40 @@ public actor RemoteFleetCollector: TelemetryCollector {
                     message: detail
                 )
                 return (node, source)
-            } else if resp.statusCode == 404,
-                      fallbackToOriginHealthOn404,
-                      let origin = Self.originURL(from: baseURL) {
-                for fallbackPath in ["/system_stats", "/health"] {
-                    guard let fallbackURL = Self.endpointURL(baseURL: origin, path: fallbackPath) else {
-                        continue
-                    }
-                    if case .success(let fallbackResp) = await fetchResponse(url: fallbackURL, timeout: timeout),
-                       fallbackResp.statusCode == 200,
-                       Self.isValidJSONPayload(fallbackResp.data) {
-                        let detail = "Service healthy"
+            } else if resp.statusCode == 404 {
+                // Fallback to TabbyAPI single-model endpoint (/v1/model)
+                if let singleModelURL = Self.openAISingleModelURL(from: baseURL),
+                   case .success(let singleResp) = await fetchResponse(url: singleModelURL, timeout: timeout) {
+                    if singleResp.statusCode == 200,
+                       let modelIDs = Self.parseSingleOpenAIModelIDs(data: singleResp.data) {
+                        let detail = modelIDs.isEmpty ? "Online (0 models)" : "\(modelIDs.count) models"
                         let node = RemoteServerNodeStatus(
                             id: target.id,
                             name: target.name,
                             baseURL: target.baseURLString,
                             health: .online,
-                            latencyMs: fallbackResp.latencyMs,
+                            latencyMs: singleResp.latencyMs,
+                            detail: detail,
+                            loadedModels: modelIDs
+                        )
+                        let source = SourceStatus(
+                            id: target.id,
+                            name: target.name,
+                            scope: .remote,
+                            health: .online,
+                            latencyMs: singleResp.latencyMs,
+                            lastSuccessAt: now,
+                            message: detail
+                        )
+                        return (node, source)
+                    } else if singleResp.statusCode == 401 || singleResp.statusCode == 403 {
+                        let detail = "Online (auth required)"
+                        let node = RemoteServerNodeStatus(
+                            id: target.id,
+                            name: target.name,
+                            baseURL: target.baseURLString,
+                            health: .online,
+                            latencyMs: singleResp.latencyMs,
                             detail: detail
                         )
                         let source = SourceStatus(
@@ -1225,11 +1278,43 @@ public actor RemoteFleetCollector: TelemetryCollector {
                             name: target.name,
                             scope: .remote,
                             health: .online,
-                            latencyMs: fallbackResp.latencyMs,
+                            latencyMs: singleResp.latencyMs,
                             lastSuccessAt: now,
                             message: detail
                         )
                         return (node, source)
+                    }
+                }
+
+                if fallbackToOriginHealthOn404,
+                   let origin = Self.originURL(from: baseURL) {
+                    for fallbackPath in ["/system_stats", "/health"] {
+                        guard let fallbackURL = Self.endpointURL(baseURL: origin, path: fallbackPath) else {
+                            continue
+                        }
+                        if case .success(let fallbackResp) = await fetchResponse(url: fallbackURL, timeout: timeout),
+                           fallbackResp.statusCode == 200,
+                           Self.isValidJSONPayload(fallbackResp.data) {
+                            let detail = "Service healthy"
+                            let node = RemoteServerNodeStatus(
+                                id: target.id,
+                                name: target.name,
+                                baseURL: target.baseURLString,
+                                health: .online,
+                                latencyMs: fallbackResp.latencyMs,
+                                detail: detail
+                            )
+                            let source = SourceStatus(
+                                id: target.id,
+                                name: target.name,
+                                scope: .remote,
+                                health: .online,
+                                latencyMs: fallbackResp.latencyMs,
+                                lastSuccessAt: now,
+                                message: detail
+                            )
+                            return (node, source)
+                        }
                     }
                 }
                 return offlineResult(target: target, latencyMs: resp.latencyMs, detail: "HTTP 404")
@@ -1238,6 +1323,75 @@ public actor RemoteFleetCollector: TelemetryCollector {
             }
         case .failure(let error):
             return offlineResult(target: target, latencyMs: nil, detail: Self.conciseError(error))
+        }
+    }
+
+    private func probePrometheusGPU(
+        target: DirectTarget,
+        baseURL: URL,
+        timeout: TimeInterval,
+        now: Date
+    ) async -> DirectProbeOutput {
+        guard let metricsURL = Self.endpointURL(baseURL: baseURL, path: "/metrics") else {
+            let (node, source) = invalidURLResult(target: target)
+            return DirectProbeOutput(node: node, source: source, gpuHosts: [])
+        }
+
+        switch await fetchResponse(url: metricsURL, timeout: timeout) {
+        case .success(let resp):
+            if resp.statusCode == 200 {
+                let text = String(decoding: resp.data, as: UTF8.self)
+                let samples = PrometheusMetricsParser.parse(text)
+                let fallbackHost = target.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? (baseURL.host ?? "prometheus-gpu")
+                    : target.name
+                let hosts = Self.parsePrometheusGPUHosts(from: samples, defaultHost: fallbackHost)
+                let totalGPUs = hosts.reduce(0) { $0 + $1.gpuCount }
+
+                let health: SourceHealth = totalGPUs > 0 ? .online : .degraded
+                let detail: String
+                if totalGPUs > 0 {
+                    let vramUsed = hosts.reduce(0.0) { $0 + $1.vramUsedMiB }
+                    let vramTotal = hosts.reduce(0.0) { $0 + $1.vramTotalMiB }
+                    if vramTotal > 0 {
+                        detail = String(
+                            format: "%d GPUs · %.1f/%.1f GiB",
+                            totalGPUs,
+                            vramUsed / 1024.0,
+                            vramTotal / 1024.0
+                        )
+                    } else {
+                        detail = "\(totalGPUs) GPUs"
+                    }
+                } else {
+                    detail = "No GPU metrics found"
+                }
+
+                let node = RemoteServerNodeStatus(
+                    id: target.id,
+                    name: target.name,
+                    baseURL: target.baseURLString,
+                    health: health,
+                    latencyMs: resp.latencyMs,
+                    detail: detail
+                )
+                let source = SourceStatus(
+                    id: target.id,
+                    name: target.name,
+                    scope: .remote,
+                    health: health,
+                    latencyMs: resp.latencyMs,
+                    lastSuccessAt: now,
+                    message: detail
+                )
+                return DirectProbeOutput(node: node, source: source, gpuHosts: hosts)
+            } else {
+                let (node, source) = offlineResult(target: target, latencyMs: resp.latencyMs, detail: "HTTP \(resp.statusCode)")
+                return DirectProbeOutput(node: node, source: source, gpuHosts: [])
+            }
+        case .failure(let error):
+            let (node, source) = offlineResult(target: target, latencyMs: nil, detail: Self.conciseError(error))
+            return DirectProbeOutput(node: node, source: source, gpuHosts: [])
         }
     }
 
@@ -1505,6 +1659,195 @@ public actor RemoteFleetCollector: TelemetryCollector {
         }
     }
 
+    static func parsePrometheusGPUHosts(
+        from samples: [PrometheusSample],
+        defaultHost: String
+    ) -> [RemoteHostGPUSummary] {
+        struct DeviceKey: Hashable {
+            let host: String
+            let index: Int
+        }
+
+        struct DeviceAccumulator {
+            var name: String?
+            var fbUsedMiB: Double?
+            var fbFreeMiB: Double?
+            var fbTotalMiB: Double?
+            var utilizationPct: Double?
+            var tempC: Double?
+            var powerDrawW: Double?
+            var powerCapW: Double?
+            var smClockMHz: Double?
+        }
+
+        let recognizedMetrics: Set<String> = [
+            "DCGM_FI_DEV_GPU_UTIL",
+            "DCGM_FI_DEV_FB_USED",
+            "DCGM_FI_DEV_FB_FREE",
+            "DCGM_FI_DEV_FB_TOTAL",
+            "DCGM_FI_DEV_GPU_TEMP",
+            "DCGM_FI_DEV_POWER_USAGE",
+            "DCGM_FI_DEV_POWER_MGMT_LIMIT",
+            "DCGM_FI_DEV_ENFORCED_POWER_LIMIT",
+            "DCGM_FI_DEV_SM_CLOCK",
+            "nvidia_smi_gpu_info",
+            "nvidia_smi_utilization_gpu_ratio",
+            "nvidia_smi_utilization_gpu_percent",
+            "nvidia_smi_gpu_utilization",
+            "nvidia_smi_memory_used_bytes",
+            "nvidia_smi_memory_free_bytes",
+            "nvidia_smi_memory_total_bytes",
+            "nvidia_smi_memory_used_mib",
+            "nvidia_smi_memory_free_mib",
+            "nvidia_smi_memory_total_mib",
+            "nvidia_smi_fb_memory_usage_used",
+            "nvidia_smi_fb_memory_usage_free",
+            "nvidia_smi_fb_memory_usage_total",
+            "nvidia_smi_temperature_gpu",
+            "nvidia_smi_gpu_temp",
+            "nvidia_smi_power_draw_watts",
+            "nvidia_smi_power_usage",
+            "nvidia_smi_power_limit_watts",
+            "nvidia_smi_enforced_power_limit_watts",
+            "nvidia_smi_power_default_limit_watts",
+            "nvidia_smi_clocks_current_sm_clock_hz",
+            "nvidia_smi_clocks_current_sm_hz",
+            "nvidia_smi_clocks_current_sm_clock_mhz",
+            "nvidia_smi_sm_clock_mhz"
+        ]
+
+        var byDevice: [DeviceKey: DeviceAccumulator] = [:]
+
+        for sample in samples where recognizedMetrics.contains(sample.name) {
+            let rawHost = sample.labels["Hostname"]
+                ?? sample.labels["hostname"]
+            let host: String
+            if let rawHost, !rawHost.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                host = rawHost.trimmingCharacters(in: .whitespacesAndNewlines)
+            } else {
+                host = defaultHost
+            }
+
+            let indexRaw = sample.labels["gpu"]
+                ?? sample.labels["index"]
+                ?? sample.labels["minor_number"]
+            let gpuIndex = indexRaw.flatMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) } ?? 0
+
+            let key = DeviceKey(host: host, index: gpuIndex)
+            var acc = byDevice[key, default: DeviceAccumulator()]
+
+            if acc.name == nil {
+                let candidateName = sample.labels["modelName"]
+                    ?? sample.labels["name"]
+                    ?? sample.labels["gpu_name"]
+                if let candidateName, !candidateName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    acc.name = candidateName.trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+            }
+
+            switch sample.name {
+            case "DCGM_FI_DEV_GPU_UTIL",
+                 "nvidia_smi_utilization_gpu_percent",
+                 "nvidia_smi_gpu_utilization":
+                acc.utilizationPct = sample.value
+            case "nvidia_smi_utilization_gpu_ratio":
+                acc.utilizationPct = sample.value <= 1.0 ? sample.value * 100.0 : sample.value
+            case "DCGM_FI_DEV_FB_USED",
+                 "nvidia_smi_memory_used_mib",
+                 "nvidia_smi_fb_memory_usage_used":
+                acc.fbUsedMiB = sample.value
+            case "DCGM_FI_DEV_FB_FREE",
+                 "nvidia_smi_memory_free_mib",
+                 "nvidia_smi_fb_memory_usage_free":
+                acc.fbFreeMiB = sample.value
+            case "DCGM_FI_DEV_FB_TOTAL",
+                 "nvidia_smi_memory_total_mib",
+                 "nvidia_smi_fb_memory_usage_total":
+                acc.fbTotalMiB = sample.value
+            case "nvidia_smi_memory_used_bytes":
+                acc.fbUsedMiB = sample.value / (1024.0 * 1024.0)
+            case "nvidia_smi_memory_free_bytes":
+                acc.fbFreeMiB = sample.value / (1024.0 * 1024.0)
+            case "nvidia_smi_memory_total_bytes":
+                acc.fbTotalMiB = sample.value / (1024.0 * 1024.0)
+            case "DCGM_FI_DEV_GPU_TEMP",
+                 "nvidia_smi_temperature_gpu",
+                 "nvidia_smi_gpu_temp":
+                acc.tempC = sample.value
+            case "DCGM_FI_DEV_POWER_USAGE",
+                 "nvidia_smi_power_draw_watts",
+                 "nvidia_smi_power_usage":
+                acc.powerDrawW = sample.value
+            case "DCGM_FI_DEV_POWER_MGMT_LIMIT",
+                 "DCGM_FI_DEV_ENFORCED_POWER_LIMIT",
+                 "nvidia_smi_power_limit_watts",
+                 "nvidia_smi_enforced_power_limit_watts",
+                 "nvidia_smi_power_default_limit_watts":
+                acc.powerCapW = sample.value
+            case "DCGM_FI_DEV_SM_CLOCK",
+                 "nvidia_smi_clocks_current_sm_clock_mhz",
+                 "nvidia_smi_sm_clock_mhz":
+                acc.smClockMHz = sample.value
+            case "nvidia_smi_clocks_current_sm_clock_hz",
+                 "nvidia_smi_clocks_current_sm_hz":
+                acc.smClockMHz = sample.value / 1_000_000.0
+            case "nvidia_smi_gpu_info":
+                break
+            default:
+                break
+            }
+
+            byDevice[key] = acc
+        }
+
+        var devicesByHost: [String: [RemoteGPUDevice]] = [:]
+        for (key, acc) in byDevice {
+            let usedMiB = max(0, acc.fbUsedMiB ?? 0)
+            let totalMiB: Double
+            if let explicitTotal = acc.fbTotalMiB {
+                totalMiB = max(0, explicitTotal)
+            } else if let used = acc.fbUsedMiB, let free = acc.fbFreeMiB {
+                totalMiB = max(0, used + free)
+            } else {
+                totalMiB = usedMiB
+            }
+
+            let device = RemoteGPUDevice(
+                host: key.host,
+                index: key.index,
+                name: acc.name ?? "GPU \(key.index)",
+                vramUsedMiB: usedMiB,
+                vramTotalMiB: totalMiB,
+                utilizationPct: acc.utilizationPct,
+                tempC: acc.tempC,
+                powerDrawW: acc.powerDrawW,
+                powerCapW: acc.powerCapW,
+                smClockMHz: acc.smClockMHz,
+                boundServices: []
+            )
+            devicesByHost[key.host, default: []].append(device)
+        }
+
+        return devicesByHost.keys.sorted().map { host in
+            let sortedDevices = (devicesByHost[host] ?? []).sorted { $0.index < $1.index }
+            let vramUsed = sortedDevices.reduce(0) { $0 + $1.vramUsedMiB }
+            let vramTotal = sortedDevices.reduce(0) { $0 + $1.vramTotalMiB }
+            let powerDraw = sortedDevices.reduce(0) { $0 + ($1.powerDrawW ?? 0) }
+            let powerCap = sortedDevices.reduce(0) { $0 + ($1.powerCapW ?? 0) }
+            let maxTemp = sortedDevices.compactMap(\.tempC).max() ?? 0
+            return RemoteHostGPUSummary(
+                host: host,
+                gpuCount: sortedDevices.count,
+                vramUsedMiB: vramUsed,
+                vramTotalMiB: vramTotal,
+                powerDrawW: powerDraw,
+                powerCapW: powerCap,
+                maxTempC: maxTemp,
+                devices: sortedDevices
+            )
+        }
+    }
+
     private static func parseOpenAIModelIDs(data: Data) -> [String]? {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let entries = root["data"] as? [[String: Any]] else {
@@ -1514,6 +1857,44 @@ public actor RemoteFleetCollector: TelemetryCollector {
             guard let id = item["id"] as? String, !id.isEmpty else { return nil }
             return id
         }
+    }
+
+    private static func parseSingleOpenAIModelIDs(data: Data) -> [String]? {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+        let candidate = (root["id"] as? String)
+            ?? (root["model"] as? String)
+            ?? (root["model_name"] as? String)
+        if let candidate, !candidate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return [candidate.trimmingCharacters(in: .whitespacesAndNewlines)]
+        }
+        return []
+    }
+
+    private static func openAISingleModelURL(from baseURL: URL) -> URL? {
+        guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
+            return nil
+        }
+        var path = components.path
+        while path.hasSuffix("/") && path.count > 1 {
+            path.removeLast()
+        }
+        if path == "/" {
+            path = ""
+        }
+        if path.hasSuffix("/v1/models") {
+            components.path = String(path.dropLast(1))
+        } else if path.hasSuffix("/v1/model") {
+            components.path = path
+        } else if path.hasSuffix("/v1") {
+            components.path = "\(path)/model"
+        } else {
+            components.path = "\(path)/v1/model"
+        }
+        components.query = nil
+        components.fragment = nil
+        return components.url
     }
 
     private static func originURL(from url: URL) -> URL? {

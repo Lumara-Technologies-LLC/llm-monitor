@@ -123,11 +123,38 @@ public struct LocalProcessInfo: Codable, Sendable, Equatable, Identifiable {
     public var id: Int32
     public var name: String
     public var command: String
+    public var category: String
+    public var instanceCount: Int
 
-    public init(id: Int32, name: String, command: String) {
+    public init(
+        id: Int32,
+        name: String,
+        command: String,
+        category: String = "runtime",
+        instanceCount: Int = 1
+    ) {
         self.id = id
         self.name = name
         self.command = command
+        self.category = category
+        self.instanceCount = instanceCount
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case command
+        case category
+        case instanceCount
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(Int32.self, forKey: .id)
+        self.name = try container.decode(String.self, forKey: .name)
+        self.command = try container.decode(String.self, forKey: .command)
+        self.category = try container.decodeIfPresent(String.self, forKey: .category) ?? "runtime"
+        self.instanceCount = try container.decodeIfPresent(Int.self, forKey: .instanceCount) ?? 1
     }
 }
 

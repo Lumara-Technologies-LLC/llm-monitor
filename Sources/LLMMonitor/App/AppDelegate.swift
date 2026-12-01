@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var viewModel: MonitorViewModel?
     private var statusBarController: StatusBarController?
     private var floatingPanelController: FloatingPanelController?
+    private var dashboardWindow: NSWindow?
     private var settingsWindow: NSWindow?
     private var wakeObserver: NSObjectProtocol?
     private var wakeRefreshTask: Task<Void, Never>?
@@ -19,6 +20,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             viewModel: vm,
             onOpenSettings: { [weak self] in
                 self?.openSettings()
+            },
+            onPopOut: { [weak self] in
+                self?.openPopOutDashboard()
             },
             onQuit: { [weak self] in
                 self?.quit()
@@ -49,9 +53,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.wakeObserver = nil
         }
 
+        dashboardWindow?.close()
+        settingsWindow?.close()
         statusBarController?.stop()
         floatingPanelController?.stop()
         viewModel?.stop()
+    }
+
+    func openPopOutDashboard() {
+        guard let viewModel else { return }
+
+        if let existing = dashboardWindow {
+            NSApp.activate()
+            existing.makeKeyAndOrderFront(nil)
+            return
+        }
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 760, height: 720),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "LLMMonitor"
+        window.minSize = NSSize(width: 560, height: 640)
+        window.isReleasedWhenClosed = false
+        window.center()
+        window.contentViewController = NSHostingController(
+            rootView: DashboardView(
+                viewModel: viewModel,
+                onOpenSettings: { [weak self] in
+                    self?.openSettings()
+                },
+                onQuit: { [weak self] in
+                    self?.quit()
+                },
+                onPopOut: nil,
+                isPopOutWindow: true
+            )
+        )
+        self.dashboardWindow = window
+
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
     }
 
     func openSettings() {
@@ -64,12 +108,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 540, height: 620),
-            styleMask: [.titled, .closable, .miniaturizable],
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 660),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
         )
         window.title = "LLMMonitor Settings"
+        window.minSize = NSSize(width: 520, height: 560)
         window.isReleasedWhenClosed = false
         window.center()
         window.contentViewController = NSHostingController(rootView: SettingsView(viewModel: viewModel))

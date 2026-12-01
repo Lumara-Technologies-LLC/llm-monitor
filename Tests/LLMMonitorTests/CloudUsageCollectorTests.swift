@@ -146,9 +146,11 @@ final class CloudUsageCollectorTests: XCTestCase {
         XCTAssertEqual(sources.first { $0.id == "cloud-hermes-db" }?.health, .online)
         XCTAssertEqual(sources.first { $0.id == "cloud-opencode-db" }?.health, .online)
 
-        // Check OMP quotas
-        let xaiProvider = try XCTUnwrap(telemetry.providers.first { $0.id == "xai-oauth" })
+        // Check OMP quotas (unified under canonical provider IDs)
+        let xaiProvider = try XCTUnwrap(telemetry.providers.first { $0.id == "xai" })
+        XCTAssertEqual(xaiProvider.displayName, "xAI & Grok")
         XCTAssertEqual(xaiProvider.quotas.count, 1)
+        XCTAssertEqual(xaiProvider.quotas[0].provider, "xai")
         XCTAssertEqual(xaiProvider.quotas[0].usedFraction ?? -1, 0.85, accuracy: 0.001)
         XCTAssertEqual(xaiProvider.quotas[0].status, .warning)
         XCTAssertEqual(xaiProvider.quotas[0].resetsAt, Date(timeIntervalSince1970: Double(resetsSec)))
@@ -280,12 +282,17 @@ final class CloudUsageCollectorTests: XCTestCase {
 
         XCTAssertEqual(sources.first { $0.id == "cloud-bridge" }?.health, .online)
 
-        let bridgeProvider = try XCTUnwrap(telemetry.providers.first { $0.id == "claude-bridge" })
-        XCTAssertEqual(bridgeProvider.quotas.count, 3)
+        let anthropicProvider = try XCTUnwrap(telemetry.providers.first { $0.id == "anthropic" })
+        XCTAssertEqual(anthropicProvider.displayName, "Claude (Anthropic)")
+        XCTAssertEqual(anthropicProvider.quotas.count, 3)
+        XCTAssertTrue(anthropicProvider.quotas.allSatisfy { $0.provider == "anthropic" })
         // Exhausted 7d_overage makes provider health .degraded
-        XCTAssertEqual(bridgeProvider.health, .degraded)
+        XCTAssertEqual(anthropicProvider.health, .degraded)
+        // Ledger usage is unified onto the same Anthropic provider card
+        XCTAssertEqual(anthropicProvider.requests24h, 1)
+        XCTAssertEqual(anthropicProvider.tokens24h, 230)
 
-        let fiveHour = try XCTUnwrap(bridgeProvider.quotas.first { $0.limitId == "5h" })
+        let fiveHour = try XCTUnwrap(anthropicProvider.quotas.first { $0.limitId == "5h" })
         XCTAssertEqual(fiveHour.status, .ok)
         XCTAssertEqual(fiveHour.resetsAt, Date(timeIntervalSince1970: Double(resetsEpochSec)))
         XCTAssertEqual(fiveHour.recordedAt, fixedNow)
@@ -433,6 +440,200 @@ final class CloudUsageCollectorTests: XCTestCase {
         XCTAssertEqual(dsRow.inputTokens24h, 2100)
         XCTAssertEqual(dsRow.outputTokens24h, 500)
         XCTAssertEqual(dsRow.estimatedCostUSD24h, 0.04, accuracy: 0.0001)
+    }
+
+    func testCodexSessionsRateLimitsAndUsageAndDedupeWithOMPOpenAICodex() async throws {
+        let home = "/mock-home"
+        let fs = MockFileSystemReading()
+        let sqlite = MockSQLiteQuerying()
+
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let now = try XCTUnwrap(formatter.date(from: "2026-12-01T22:00:00.000Z"))
+        let resetsPrimary = Int(now.timeIntervalSince1970) + 10_800
+        let resetsSecondary = Int(now.timeIntervalSince1970) + 400_000
+
+        // Older OMP openai-codex 7-day quota should be superseded by newer Codex secondary 7-day quota
+        fs.addTextFile(atPath: "\(home)/.omp/agent/agent.db", content: "sqlite", mtime: now)
+        sqlite.setRows(
+            pathSubstring: "agent.db",
+            sqlSubstring: "usage_history",
+            rows: [
+                [
+                    "provider": .text("openai-codex"),
+                    "limit_id": .text("primary"),
+                    "label": .text("Codex Weekly"),
+                    "window_label": .text("7 days"),
+                    "used_fraction": .double(0.15),
+                    "status": .text("ok"),
+                    "resets_at": .double(Double(resetsSecondary)),
+                    "recorded_at": .double((now.timeIntervalSince1970 - 3600) * 1000.0)
+                ]
+            ]
+        )
+
+        let sessionPath = "\(home)/.codex/sessions/2026/12/01/rollout-2026-12-01.jsonl"
+        let sessionContent = """
+        {"timestamp":"2026-12-01T21:40:00.000Z","type":"turn_context","payload":{"model":"gpt-5.3-codex"}}
+        {"timestamp":"2026-12-01T21:45:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":2000,"cached_input_tokens":500,"output_tokens":300},"last_token_usage":{"input_tokens":2000,"cached_input_tokens":500,"output_tokens":300}},"rate_limits":{"plan_type":"pro","primary":{"used_percent":42.5,"window_minutes":300,"resets_at":\(resetsPrimary)},"secondary":{"used_percent":85.0,"window_minutes":10080,"resets_at":\(resetsSecondary)}}}}
+        {"timestamp":"2026-12-01T21:45:01.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":2000,"cached_input_tokens":500,"output_tokens":300},"last_token_usage":{"input_tokens":2000,"cached_input_tokens":500,"output_tokens":300}},"rate_limits":{"plan_type":"pro","primary":{"used_percent":42.5,"window_minutes":300,"resets_at":\(resetsPrimary)},"secondary":{"used_percent":85.0,"window_minutes":10080,"resets_at":\(resetsSecondary)}}}}
+        {"timestamp":"2026-12-01T21:55:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":3500,"cached_input_tokens":900,"output_tokens":750},"last_token_usage":{"input_tokens":1500,"cached_input_tokens":400,"output_tokens":450}},"rate_limits":{"plan_type":"pro","primary":{"used_percent":100.0,"window_minutes":300,"resets_at":\(resetsPrimary)},"secondary":{"used_percent":86.0,"window_minutes":10080,"resets_at":\(resetsSecondary)}}}}
+        """
+        fs.addTextFile(atPath: sessionPath, content: sessionContent, mtime: now)
+
+        var config = AppConfig.default
+        config.enableCloudReachabilityProbe = false
+
+        let collector = CloudUsageCollector(
+            transport: MockHTTPTransport(),
+            sqlite: sqlite,
+            fileSystem: fs,
+            homeDirectory: home
+        )
+        let (telemetry, sources) = await collector.collect(config: config, now: now)
+
+        XCTAssertEqual(sources.first { $0.id == "cloud-codex-sessions" }?.health, .online)
+
+        let openai = try XCTUnwrap(telemetry.providers.first { $0.id == "openai" })
+        XCTAssertEqual(openai.displayName, "OpenAI & Codex")
+        XCTAssertEqual(openai.quotas.count, 2)
+        XCTAssertEqual(openai.health, .degraded)
+
+        let primary = try XCTUnwrap(openai.quotas.first { $0.limitId == "codex:primary" })
+        XCTAssertEqual(primary.provider, "openai")
+        XCTAssertEqual(primary.windowLabel, "5 Hour")
+        XCTAssertEqual(primary.usedFraction ?? -1, 1.0, accuracy: 0.001)
+        XCTAssertEqual(primary.status, .exhausted)
+        XCTAssertEqual(primary.resetsAt, Date(timeIntervalSince1970: Double(resetsPrimary)))
+
+        let secondary = try XCTUnwrap(openai.quotas.first { $0.limitId == "codex:secondary" })
+        XCTAssertEqual(secondary.provider, "openai")
+        XCTAssertEqual(secondary.windowLabel, "7 Day")
+        XCTAssertEqual(secondary.usedFraction ?? -1, 0.86, accuracy: 0.001)
+        XCTAssertEqual(secondary.status, .warning)
+        XCTAssertEqual(secondary.resetsAt, Date(timeIntervalSince1970: Double(resetsSecondary)))
+
+        // Duplicate total_token_usage snapshot must not double count: 2 turns total (2000+1500 input, 300+450 output)
+        let codexRow = try XCTUnwrap(telemetry.modelBreakdown.first { $0.sourceTool == "codex" && $0.provider == "openai" })
+        XCTAssertEqual(codexRow.model, "gpt-5.3-codex")
+        XCTAssertEqual(codexRow.requests24h, 2)
+        XCTAssertEqual(codexRow.inputTokens24h, 3500)
+        XCTAssertEqual(codexRow.outputTokens24h, 750)
+        XCTAssertEqual(codexRow.cacheReadTokens24h, 900)
+    }
+
+    func testProviderUnificationMergesAnthropicQuotasUsageAndSortsQuotaProvidersFirst() async throws {
+        let home = "/mock-home"
+        let fs = MockFileSystemReading()
+        let sqlite = MockSQLiteQuerying()
+        let transport = MockHTTPTransport()
+
+        let nowMs = fixedNow.timeIntervalSince1970 * 1000.0
+        let resetsSec = fixedNow.timeIntervalSince1970 + 7200
+
+        // OMP DB has older claude-bridge five_hour + opencode-go + antigravity-cli quotas
+        fs.addTextFile(atPath: "\(home)/.omp/agent/agent.db", content: "sqlite", mtime: fixedNow)
+        sqlite.setRows(
+            pathSubstring: "agent.db",
+            sqlSubstring: "usage_history",
+            rows: [
+                [
+                    "provider": .text("claude-bridge"),
+                    "limit_id": .text("five_hour"),
+                    "label": .text("Claude 5h"),
+                    "window_label": .text("5 hours"),
+                    "used_fraction": .double(0.20),
+                    "status": .text("ok"),
+                    "resets_at": .double(resetsSec),
+                    "recorded_at": .double(nowMs - 120_000)
+                ],
+                [
+                    "provider": .text("opencode-go"),
+                    "limit_id": .text("weekly"),
+                    "label": .text("OpenCode Weekly"),
+                    "window_label": .text("7 days"),
+                    "used_fraction": .double(0.30),
+                    "status": .text("ok"),
+                    "resets_at": .double(resetsSec),
+                    "recorded_at": .double(nowMs)
+                ],
+                [
+                    "provider": .text("antigravity-cli"),
+                    "limit_id": .text("daily"),
+                    "label": .text("Antigravity Daily"),
+                    "window_label": .text("24h"),
+                    "used_fraction": .double(0.40),
+                    "status": .text("ok"),
+                    "resets_at": .double(resetsSec),
+                    "recorded_at": .double(nowMs)
+                ]
+            ]
+        )
+
+        // Newer claude-bridge usage.json should supersede older five_hour and add seven_day
+        fs.addTextFile(
+            atPath: "\(home)/.omp/agent/claude-bridge/usage.json",
+            content: """
+            {
+              "windows": {
+                "five_hour": { "utilization": 0.55, "resetsAt": \(Int(resetsSec)), "seenAt": \(Int64(nowMs)) },
+                "seven_day": { "utilization": 0.70, "resetsAt": \(Int(resetsSec + 86400)), "seenAt": \(Int64(nowMs)) }
+              }
+            }
+            """,
+            mtime: fixedNow
+        )
+
+        // Bridge ledger usage under anthropic
+        fs.addTextFile(
+            atPath: "\(home)/.omp/agent/claude-bridge/usage-ledger.jsonl",
+            content: """
+            {"ts": \(Int64(nowMs) - 60_000), "kind": "turn", "model": "claude-sonnet-4-5", "input": 1000, "cacheWrite": 0, "cacheRead": 0, "output": 500}
+            """,
+            mtime: fixedNow
+        )
+
+        // Reachability online for all cloud endpoints
+        transport.setHeadStatus("https://api.anthropic.com", statusCode: 401, latencyMs: 11.0)
+        transport.setHeadStatus("https://api.openai.com", statusCode: 401, latencyMs: 12.0)
+        transport.setHeadStatus("https://api.deepseek.com", statusCode: 401, latencyMs: 13.0)
+        transport.setHeadStatus("https://api.x.ai", statusCode: 401, latencyMs: 14.0)
+        transport.setHeadStatus("https://generativelanguage.googleapis.com", statusCode: 404, latencyMs: 15.0)
+        transport.setHeadStatus("https://opencode.ai", statusCode: 200, latencyMs: 16.0)
+
+        let collector = CloudUsageCollector(
+            transport: transport,
+            sqlite: sqlite,
+            fileSystem: fs,
+            homeDirectory: home
+        )
+        let (telemetry, _) = await collector.collect(config: .default, now: fixedNow)
+
+        // No split alias provider IDs should exist
+        XCTAssertFalse(telemetry.providers.contains { $0.id == "claude-bridge" || $0.id == "opencode-go" || $0.id == "antigravity-cli" })
+
+        let anthropic = try XCTUnwrap(telemetry.providers.first { $0.id == "anthropic" })
+        XCTAssertEqual(anthropic.displayName, "Claude (Anthropic)")
+        XCTAssertEqual(anthropic.quotas.count, 2)
+        XCTAssertEqual(anthropic.quotas.first { $0.limitId == "5h" }?.usedFraction ?? -1, 0.55, accuracy: 0.001)
+        XCTAssertEqual(anthropic.requests24h, 1)
+        XCTAssertEqual(anthropic.tokens24h, 1500)
+        XCTAssertEqual(anthropic.reachabilityLatencyMs ?? -1, 11.0, accuracy: 0.01)
+
+        let opencode = try XCTUnwrap(telemetry.providers.first { $0.id == "opencode" })
+        XCTAssertEqual(opencode.displayName, "OpenCode Go")
+        XCTAssertEqual(opencode.quotas.count, 1)
+
+        let antigravity = try XCTUnwrap(telemetry.providers.first { $0.id == "antigravity" })
+        XCTAssertEqual(antigravity.displayName, "Antigravity (Gemini & 3P)")
+        XCTAssertEqual(antigravity.quotas.count, 1)
+
+        // Providers with active quota windows must be sorted first (and anthropic with 24h usage before 0-req quota providers)
+        let firstThreeIDs = Array(telemetry.providers.prefix(3).map(\.id))
+        XCTAssertEqual(firstThreeIDs[0], "anthropic")
+        XCTAssertEqual(Set(firstThreeIDs), Set(["anthropic", "antigravity", "opencode"]))
+        let remaining = telemetry.providers.dropFirst(3)
+        XCTAssertTrue(remaining.allSatisfy { $0.quotas.isEmpty })
     }
 
     // MARK: - SQLite Fixture Helper

@@ -6,6 +6,8 @@ public actor CloudUsageCollector: TelemetryCollector {
     private static let sevenDaysSeconds: TimeInterval = 7 * 24 * 60 * 60
     private static let twentyFourHoursSeconds: TimeInterval = 24 * 60 * 60
     private static let maxDSWorkerFiles = 100
+    private static let maxCodexSessionFiles = 12
+    private static let maxCodexTailBytes = 128 * 1024
     private static let maxFileReadBytes = 8 * 1024 * 1024
 
     private static let selfHostedProviderAliases: Set<String> = [
@@ -38,12 +40,12 @@ public actor CloudUsageCollector: TelemetryCollector {
     ]
 
     private static let defaultReachabilityTargets: [(id: String, name: String, url: URL)] = [
-        ("anthropic", "Anthropic", URL(string: "https://api.anthropic.com")!),
-        ("openai", "OpenAI", URL(string: "https://api.openai.com")!),
+        ("anthropic", "Claude (Anthropic)", URL(string: "https://api.anthropic.com")!),
+        ("openai", "OpenAI & Codex", URL(string: "https://api.openai.com")!),
         ("deepseek", "DeepSeek", URL(string: "https://api.deepseek.com")!),
-        ("xai", "xAI", URL(string: "https://api.x.ai")!),
+        ("xai", "xAI & Grok", URL(string: "https://api.x.ai")!),
         ("google", "Google Gemini", URL(string: "https://generativelanguage.googleapis.com")!),
-        ("opencode", "OpenCode", URL(string: "https://opencode.ai")!)
+        ("opencode", "OpenCode Go", URL(string: "https://opencode.ai")!)
     ]
 
     private let transport: any HTTPTransport
@@ -107,7 +109,11 @@ public actor CloudUsageCollector: TelemetryCollector {
         let dsWorkerResult = collectDSWorkers(now: now, allowedRoots: allowedRoots)
         statuses.append(dsWorkerResult.status)
 
-        // 7. Passive Cloud Reachability
+        // 7. Codex session logs (~/.codex/sessions)
+        let codexResult = collectCodexSessions(now: now, allowedRoots: allowedRoots)
+        statuses.append(codexResult.status)
+
+        // 8. Passive Cloud Reachability
         let reachability: [String: (displayName: String, health: SourceHealth, latencyMs: Double?)]
         if config.enableCloudReachabilityProbe {
             let probeOutput = await probeCloudReachability(timeout: config.requestTimeoutSeconds, now: now)
@@ -124,8 +130,12 @@ public actor CloudUsageCollector: TelemetryCollector {
             ))
         }
 
-        // Merge quotas (agent.db usage_history + claude-bridge usage.json)
-        let mergedQuotas = mergeQuotas(ompQuotas: ompResult.quotas, bridgeQuotas: bridgeResult.quotas)
+        // Merge quotas (agent.db usage_history + claude-bridge usage.json + codex sessions)
+        let mergedQuotas = mergeQuotas(
+            ompQuotas: ompResult.quotas,
+            bridgeQuotas: bridgeResult.quotas,
+            codexQuotas: codexResult.quotas
+        )
 
         // Combine model breakdowns
         let modelBreakdown = (
@@ -135,6 +145,7 @@ public actor CloudUsageCollector: TelemetryCollector {
             + hermesResult.models
             + openCodeResult.models
             + dsWorkerResult.models
+            + codexResult.models
         ).sorted { lhs, rhs in
             if lhs.requests24h != rhs.requests24h {
                 return lhs.requests24h > rhs.requests24h
@@ -1083,7 +1094,425 @@ public actor CloudUsageCollector: TelemetryCollector {
         ))
     }
 
-    // MARK: - 7. Passive Cloud Reachability
+    // MARK: - 7. Codex Sessions (~/.codex/sessions)
+
+    private enum FlexibleCodexTimestamp: Decodable {
+        case number(Double)
+        case string(String)
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            if let num = try? container.decode(Double.self) {
+                self = .number(num)
+            } else if let str = try? container.decode(String.self) {
+                self = .string(str)
+            } else {
+                throw DecodingError.typeMismatch(
+                    FlexibleCodexTimestamp.self,
+                    DecodingError.Context(
+                        codingPath: decoder.codingPath,
+                        debugDescription: "Expected epoch number or ISO-8601 string"
+                    )
+                )
+            }
+        }
+    }
+
+    private struct RawCodexLine: Decodable {
+        struct TokenUsage: Decodable {
+            var input_tokens: Int64?
+            var cached_input_tokens: Int64?
+            var output_tokens: Int64?
+            var reasoning_output_tokens: Int64?
+            var total_tokens: Int64?
+        }
+
+        struct TokenInfo: Decodable {
+            var total_token_usage: TokenUsage?
+            var last_token_usage: TokenUsage?
+            var model: String?
+        }
+
+        struct RateLimitWindow: Decodable {
+            var used_percent: Double?
+            var window_minutes: Double?
+            var resets_at: FlexibleCodexTimestamp?
+        }
+
+        struct RateLimits: Decodable {
+            var primary: RateLimitWindow?
+            var secondary: RateLimitWindow?
+            var plan_type: String?
+        }
+
+        struct Payload: Decodable {
+            var type: String?
+            var model: String?
+            var info: TokenInfo?
+            var total_token_usage: TokenUsage?
+            var last_token_usage: TokenUsage?
+            var rate_limits: RateLimits?
+        }
+
+        var timestamp: FlexibleCodexTimestamp?
+        var type: String?
+        var payload: Payload?
+    }
+
+    private func collectCodexSessions(
+        now: Date,
+        allowedRoots: [String]?
+    ) -> (quotas: [CloudQuotaWindow], models: [CloudModelUsageSummary], status: SourceStatus) {
+        let sessionsDir = homePath(".codex/sessions")
+        guard AllowlistPolicy.isAllowedFilePath(sessionsDir, allowedRoots: allowedRoots),
+              fileSystem.fileExists(atPath: sessionsDir) else {
+            return ([], [], SourceStatus(
+                id: "cloud-codex-sessions",
+                name: "Codex Sessions",
+                scope: .cloud,
+                health: .unconfigured,
+                message: "No Codex sessions found"
+            ))
+        }
+
+        let files = fileSystem.listFiles(inDirectory: sessionsDir, matchingExtension: "jsonl", maxDepth: 6)
+        guard !files.isEmpty else {
+            return ([], [], SourceStatus(
+                id: "cloud-codex-sessions",
+                name: "Codex Sessions",
+                scope: .cloud,
+                health: .unconfigured,
+                message: "No Codex session logs"
+            ))
+        }
+
+        struct Candidate {
+            var path: String
+            var mtime: Date
+        }
+
+        var candidates: [Candidate] = []
+        for path in files {
+            guard AllowlistPolicy.isAllowedFilePath(path, allowedRoots: allowedRoots) else {
+                continue
+            }
+            let mtime = fileSystem.modificationDate(atPath: path) ?? now
+            candidates.append(Candidate(path: path, mtime: mtime))
+        }
+
+        candidates.sort { lhs, rhs in
+            if lhs.mtime != rhs.mtime {
+                return lhs.mtime > rhs.mtime
+            }
+            return lhs.path > rhs.path
+        }
+        if candidates.count > Self.maxCodexSessionFiles {
+            candidates = Array(candidates.prefix(Self.maxCodexSessionFiles))
+        }
+
+        let cutoff7d = now.addingTimeInterval(-Self.sevenDaysSeconds)
+        let cutoff24h = now.addingTimeInterval(-Self.twentyFourHoursSeconds)
+
+        let fractionalFormatter = ISO8601DateFormatter()
+        fractionalFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let standardFormatter = ISO8601DateFormatter()
+        standardFormatter.formatOptions = [.withInternetDateTime]
+
+        let decoder = JSONDecoder()
+
+        struct ModelAccumulator {
+            var requests24h = 0
+            var requests7d = 0
+            var inputTokens24h: Int64 = 0
+            var outputTokens24h: Int64 = 0
+            var cacheReadTokens24h: Int64 = 0
+        }
+
+        var latestPrimary: CloudQuotaWindow?
+        var latestSecondary: CloudQuotaWindow?
+        var byModel: [String: ModelAccumulator] = [:]
+
+        for candidate in candidates {
+            guard let rawTail = try? fileSystem.readTailData(atPath: candidate.path, maxBytes: Self.maxCodexTailBytes),
+                  !rawTail.isEmpty else {
+                continue
+            }
+
+            let totalSize = fileSystem.fileSize(atPath: candidate.path) ?? UInt64(rawTail.count)
+            let dataToParse: Data
+            if totalSize > UInt64(Self.maxCodexTailBytes),
+               let firstNewline = rawTail.firstIndex(of: 0x0A) {
+                dataToParse = Data(rawTail[rawTail.index(after: firstNewline)...])
+            } else {
+                dataToParse = rawTail
+            }
+
+            var currentFileModel: String?
+            var prevTotal: (input: Int64, output: Int64, cached: Int64)?
+
+            enumerateJSONLLines(in: dataToParse) { slice in
+                guard let row = try? decoder.decode(RawCodexLine.self, from: slice),
+                      let payload = row.payload else {
+                    return
+                }
+
+                if (row.type == "turn_context" || row.type == "session_meta"),
+                   let model = payload.model?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !model.isEmpty {
+                    currentFileModel = model
+                    return
+                }
+
+                guard row.type == "event_msg", payload.type == "token_count" else {
+                    return
+                }
+
+                let eventDate = Self.parseCodexTimestamp(
+                    row.timestamp,
+                    fractionalFormatter: fractionalFormatter,
+                    standardFormatter: standardFormatter
+                ) ?? candidate.mtime
+
+                if let rateLimits = payload.rate_limits {
+                    let planType = rateLimits.plan_type?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let nonEmptyPlan = (planType?.isEmpty == false) ? planType : nil
+
+                    if let primary = rateLimits.primary {
+                        let window = Self.buildCodexQuotaWindow(
+                            limitId: "codex:primary",
+                            window: primary,
+                            fallbackWindowLabel: "5 Hour",
+                            planType: nonEmptyPlan,
+                            recordedAt: eventDate,
+                            fractionalFormatter: fractionalFormatter,
+                            standardFormatter: standardFormatter
+                        )
+                        let existingDate = latestPrimary?.recordedAt ?? .distantPast
+                        if eventDate >= existingDate {
+                            latestPrimary = window
+                        }
+                    }
+
+                    if let secondary = rateLimits.secondary {
+                        let window = Self.buildCodexQuotaWindow(
+                            limitId: "codex:secondary",
+                            window: secondary,
+                            fallbackWindowLabel: "7 Day",
+                            planType: nonEmptyPlan,
+                            recordedAt: eventDate,
+                            fractionalFormatter: fractionalFormatter,
+                            standardFormatter: standardFormatter
+                        )
+                        let existingDate = latestSecondary?.recordedAt ?? .distantPast
+                        if eventDate >= existingDate {
+                            latestSecondary = window
+                        }
+                    }
+                }
+
+                let totalUsage = payload.info?.total_token_usage ?? payload.total_token_usage
+                let lastUsage = payload.info?.last_token_usage ?? payload.last_token_usage
+
+                let delta: (input: Int64, output: Int64, cached: Int64)
+                if let total = totalUsage {
+                    let curInput = max(0, total.input_tokens ?? 0)
+                    let curOutput = max(0, total.output_tokens ?? total.reasoning_output_tokens ?? 0)
+                    let curCached = max(0, total.cached_input_tokens ?? 0)
+                    let cur = (input: curInput, output: curOutput, cached: curCached)
+
+                    if let prev = prevTotal {
+                        if cur.input == prev.input && cur.output == prev.output && cur.cached == prev.cached {
+                            return
+                        } else if cur.input >= prev.input && cur.output >= prev.output {
+                            delta = (
+                                input: cur.input - prev.input,
+                                output: cur.output - prev.output,
+                                cached: max(0, cur.cached - prev.cached)
+                            )
+                        } else if let last = lastUsage {
+                            delta = (
+                                input: max(0, last.input_tokens ?? 0),
+                                output: max(0, last.output_tokens ?? last.reasoning_output_tokens ?? 0),
+                                cached: max(0, last.cached_input_tokens ?? 0)
+                            )
+                        } else {
+                            delta = cur
+                        }
+                    } else if let last = lastUsage {
+                        delta = (
+                            input: max(0, last.input_tokens ?? 0),
+                            output: max(0, last.output_tokens ?? last.reasoning_output_tokens ?? 0),
+                            cached: max(0, last.cached_input_tokens ?? 0)
+                        )
+                    } else {
+                        delta = cur
+                    }
+                    prevTotal = cur
+                } else if let last = lastUsage {
+                    delta = (
+                        input: max(0, last.input_tokens ?? 0),
+                        output: max(0, last.output_tokens ?? last.reasoning_output_tokens ?? 0),
+                        cached: max(0, last.cached_input_tokens ?? 0)
+                    )
+                } else {
+                    return
+                }
+
+                guard eventDate >= cutoff7d,
+                      (delta.input > 0 || delta.output > 0 || delta.cached > 0) else {
+                    return
+                }
+
+                let rawModel = payload.info?.model ?? payload.model ?? currentFileModel
+                let modelName: String
+                if let rawModel, !rawModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    modelName = rawModel.trimmingCharacters(in: .whitespacesAndNewlines)
+                } else {
+                    modelName = "codex"
+                }
+
+                var acc = byModel[modelName, default: ModelAccumulator()]
+                acc.requests7d += 1
+                if eventDate >= cutoff24h {
+                    acc.requests24h += 1
+                    acc.inputTokens24h += delta.input
+                    acc.outputTokens24h += delta.output
+                    acc.cacheReadTokens24h += delta.cached
+                }
+                byModel[modelName] = acc
+            }
+        }
+
+        var quotas: [CloudQuotaWindow] = []
+        if let latestPrimary {
+            quotas.append(latestPrimary)
+        }
+        if let latestSecondary {
+            quotas.append(latestSecondary)
+        }
+
+        let models = byModel.keys.sorted().map { model in
+            let acc = byModel[model]!
+            return CloudModelUsageSummary(
+                id: "codex:openai:\(model)",
+                sourceTool: "codex",
+                provider: "openai",
+                model: model,
+                isCloud: Self.isCloudModel(provider: "openai", model: model),
+                requests24h: acc.requests24h,
+                requests7d: acc.requests7d,
+                inputTokens24h: acc.inputTokens24h,
+                outputTokens24h: acc.outputTokens24h,
+                cacheReadTokens24h: acc.cacheReadTokens24h
+            )
+        }
+
+        let status = SourceStatus(
+            id: "cloud-codex-sessions",
+            name: "Codex Sessions",
+            scope: .cloud,
+            health: .online,
+            lastSuccessAt: now,
+            message: "\(quotas.count) quotas, \(candidates.count) sessions"
+        )
+        return (quotas, models, status)
+    }
+
+    private static func buildCodexQuotaWindow(
+        limitId: String,
+        window: RawCodexLine.RateLimitWindow,
+        fallbackWindowLabel: String,
+        planType: String?,
+        recordedAt: Date,
+        fractionalFormatter: ISO8601DateFormatter,
+        standardFormatter: ISO8601DateFormatter
+    ) -> CloudQuotaWindow {
+        let usedFraction: Double? = window.used_percent.flatMap { pct in
+            (pct.isFinite && pct >= 0) ? (pct / 100.0) : nil
+        }
+
+        let status: QuotaStatus
+        if let used = usedFraction {
+            if used >= 1.0 {
+                status = .exhausted
+            } else if used >= 0.8 {
+                status = .warning
+            } else {
+                status = .ok
+            }
+        } else {
+            status = .unknown
+        }
+
+        let windowLabel = formatCodexWindowMinutes(window.window_minutes, fallback: fallbackWindowLabel)
+        let label: String
+        if let planType {
+            label = "Codex \(windowLabel) (\(planType))"
+        } else {
+            label = "Codex \(windowLabel)"
+        }
+
+        let resetsAt = parseCodexTimestamp(
+            window.resets_at,
+            fractionalFormatter: fractionalFormatter,
+            standardFormatter: standardFormatter
+        )
+
+        return CloudQuotaWindow(
+            id: "openai:\(limitId)",
+            provider: "openai",
+            limitId: limitId,
+            label: label,
+            windowLabel: windowLabel,
+            usedFraction: usedFraction,
+            status: status,
+            resetsAt: resetsAt,
+            recordedAt: recordedAt
+        )
+    }
+
+    private static func formatCodexWindowMinutes(_ rawMinutes: Double?, fallback: String) -> String {
+        guard let rawMinutes, rawMinutes.isFinite, rawMinutes > 0 else {
+            return fallback
+        }
+        let minutes = Int(rawMinutes.rounded())
+        if minutes == 300 {
+            return "5 Hour"
+        }
+        if minutes == 10_080 {
+            return "7 Day"
+        }
+        if minutes >= 1440 && minutes % 1440 == 0 {
+            return "\(minutes / 1440) Day"
+        }
+        if minutes >= 60 && minutes % 60 == 0 {
+            return "\(minutes / 60) Hour"
+        }
+        return "\(minutes) Min"
+    }
+
+    private static func parseCodexTimestamp(
+        _ raw: FlexibleCodexTimestamp?,
+        fractionalFormatter: ISO8601DateFormatter,
+        standardFormatter: ISO8601DateFormatter
+    ) -> Date? {
+        guard let raw else { return nil }
+        switch raw {
+        case .number(let num):
+            return normalizeEpochTimestamp(num)
+        case .string(let str):
+            let trimmed = str.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let date = fractionalFormatter.date(from: trimmed) ?? standardFormatter.date(from: trimmed) {
+                return date
+            }
+            if let num = Double(trimmed) {
+                return normalizeEpochTimestamp(num)
+            }
+            return nil
+        }
+    }
+
+    // MARK: - 8. Passive Cloud Reachability
 
     private func probeCloudReachability(
         timeout: TimeInterval,
@@ -1098,8 +1527,8 @@ public actor CloudUsageCollector: TelemetryCollector {
                   seenHosts.insert(host).inserted else {
                 continue
             }
-            let id = providerID(forCloudHost: host)
-            let name = displayName(forProviderID: id)
+            let id = Self.providerID(forCloudHost: host)
+            let name = Self.displayName(forProviderID: id)
             targets.append((id, name, url))
         }
 
@@ -1188,41 +1617,80 @@ public actor CloudUsageCollector: TelemetryCollector {
 
     private func mergeQuotas(
         ompQuotas: [CloudQuotaWindow],
-        bridgeQuotas: [CloudQuotaWindow]
+        bridgeQuotas: [CloudQuotaWindow],
+        codexQuotas: [CloudQuotaWindow]
     ) -> [CloudQuotaWindow] {
         var byCanonicalKey: [String: CloudQuotaWindow] = [:]
 
         func canonicalQuotaKey(_ q: CloudQuotaWindow) -> String {
-            if q.provider == "claude-bridge" {
-                let lower = q.limitId.lowercased()
-                if lower.contains("five_hour") || lower.contains("5h") {
-                    return "claude-bridge:5h"
+            let provider = Self.canonicalProviderID(q.provider)
+            let lowerLimit = q.limitId.lowercased()
+            let lowerWindow = q.windowLabel.lowercased()
+            let lowerLabel = q.label.lowercased()
+
+            if provider == "anthropic" {
+                if lowerLimit.contains("overage") || lowerLabel.contains("overage") || lowerWindow.contains("overage") {
+                    return "anthropic:7d_overage"
                 }
-                if lower.contains("overage") {
-                    return "claude-bridge:7d_overage"
+                if lowerLimit.contains("five_hour")
+                    || lowerLimit == "5h"
+                    || lowerLimit.hasSuffix(":5h")
+                    || lowerWindow.contains("5 hour")
+                    || lowerWindow == "5h" {
+                    return "anthropic:5h"
                 }
-                if lower.contains("seven_day") || lower.contains("7d") {
-                    return "claude-bridge:7d"
+                if lowerLimit.contains("seven_day")
+                    || lowerLimit == "7d"
+                    || lowerLimit.hasSuffix(":7d")
+                    || lowerWindow.contains("7 day")
+                    || lowerWindow == "7d" {
+                    return "anthropic:7d"
                 }
             }
-            return "\(q.provider):\(q.limitId)"
-        }
 
-        for quota in ompQuotas {
-            let key = canonicalQuotaKey(quota)
-            byCanonicalKey[key] = quota
-        }
-
-        for quota in bridgeQuotas {
-            let key = canonicalQuotaKey(quota)
-            if let existing = byCanonicalKey[key] {
-                let existingDate = existing.recordedAt ?? .distantPast
-                let newDate = quota.recordedAt ?? .distantPast
-                if newDate >= existingDate {
-                    byCanonicalKey[key] = quota
+            if provider == "openai" {
+                if lowerWindow.contains("5 hour")
+                    || lowerWindow.contains("5h")
+                    || lowerWindow == "5hr"
+                    || lowerLabel.contains("5 hour")
+                    || lowerLabel.contains("5h")
+                    || lowerLimit.contains("5h")
+                    || lowerLimit.contains("five_hour") {
+                    return "openai:5h"
                 }
-            } else {
-                byCanonicalKey[key] = quota
+                if lowerWindow.contains("7 day")
+                    || lowerWindow.contains("7d")
+                    || lowerWindow.contains("week")
+                    || lowerLabel.contains("7 day")
+                    || lowerLabel.contains("7d")
+                    || lowerLabel.contains("week")
+                    || lowerLimit.contains("7d")
+                    || lowerLimit.contains("seven_day")
+                    || lowerLimit.contains("week") {
+                    return "openai:7d"
+                }
+            }
+
+            return "\(provider):\(q.limitId)"
+        }
+
+        for batch in [ompQuotas, bridgeQuotas, codexQuotas] {
+            for quota in batch {
+                let unifiedProvider = Self.canonicalProviderID(quota.provider)
+                var normalized = quota
+                normalized.provider = unifiedProvider
+                normalized.id = "\(unifiedProvider):\(quota.limitId)"
+
+                let key = canonicalQuotaKey(normalized)
+                if let existing = byCanonicalKey[key] {
+                    let existingDate = existing.recordedAt ?? .distantPast
+                    let newDate = normalized.recordedAt ?? .distantPast
+                    if newDate >= existingDate {
+                        byCanonicalKey[key] = normalized
+                    }
+                } else {
+                    byCanonicalKey[key] = normalized
+                }
             }
         }
 
@@ -1241,12 +1709,13 @@ public actor CloudUsageCollector: TelemetryCollector {
     ) -> [CloudProviderSummary] {
         var quotasByProvider: [String: [CloudQuotaWindow]] = [:]
         for quota in quotas {
-            quotasByProvider[quota.provider, default: []].append(quota)
+            let provider = Self.canonicalProviderID(quota.provider)
+            quotasByProvider[provider, default: []].append(quota)
         }
 
         var usageByProvider: [String: (requests24h: Int, tokens24h: Int64, cost24h: Double)] = [:]
         for row in cloudModels {
-            let provider = row.provider
+            let provider = Self.canonicalProviderID(row.provider)
             var current = usageByProvider[provider, default: (0, 0, 0.0)]
             current.requests24h += row.requests24h
             current.tokens24h += row.inputTokens24h + row.outputTokens24h
@@ -1254,16 +1723,21 @@ public actor CloudUsageCollector: TelemetryCollector {
             usageByProvider[provider] = current
         }
 
+        var canonicalReachability: [String: (displayName: String, health: SourceHealth, latencyMs: Double?)] = [:]
+        for (rawKey, value) in reachability {
+            canonicalReachability[Self.canonicalProviderID(rawKey)] = value
+        }
+
         var allProviderIDs = Set(quotasByProvider.keys)
         allProviderIDs.formUnion(usageByProvider.keys)
-        allProviderIDs.formUnion(reachability.keys)
+        allProviderIDs.formUnion(canonicalReachability.keys)
 
-        return allProviderIDs.sorted().map { providerID in
+        let summaries = allProviderIDs.map { providerID -> CloudProviderSummary in
             let providerQuotas = quotasByProvider[providerID] ?? []
             let usage = usageByProvider[providerID] ?? (0, 0, 0.0)
 
-            let probeKey = reachabilityKey(forProviderID: providerID)
-            let probe = reachability[providerID] ?? probeKey.flatMap { reachability[$0] }
+            let probeKey = Self.reachabilityKey(forProviderID: providerID)
+            let probe = canonicalReachability[providerID] ?? probeKey.flatMap { canonicalReachability[$0] }
 
             let health: SourceHealth
             if let probe {
@@ -1280,7 +1754,8 @@ public actor CloudUsageCollector: TelemetryCollector {
                 health = .unconfigured
             }
 
-            let name = reachability[providerID]?.displayName ?? displayName(forProviderID: providerID)
+            let mappedName = Self.displayName(forProviderID: providerID)
+            let name = (mappedName != providerID) ? mappedName : (probe?.displayName ?? mappedName)
 
             return CloudProviderSummary(
                 id: providerID,
@@ -1293,24 +1768,67 @@ public actor CloudUsageCollector: TelemetryCollector {
                 estimatedCostUSD24h: usage.cost24h
             )
         }
+
+        return summaries.sorted { lhs, rhs in
+            let lhsHasQuotas = !lhs.quotas.isEmpty
+            let rhsHasQuotas = !rhs.quotas.isEmpty
+            if lhsHasQuotas != rhsHasQuotas {
+                return lhsHasQuotas
+            }
+            if lhs.requests24h != rhs.requests24h {
+                return lhs.requests24h > rhs.requests24h
+            }
+            if lhs.tokens24h != rhs.tokens24h {
+                return lhs.tokens24h > rhs.tokens24h
+            }
+            let nameOrder = lhs.displayName.localizedCaseInsensitiveCompare(rhs.displayName)
+            if nameOrder != .orderedSame {
+                return nameOrder == .orderedAscending
+            }
+            return lhs.id < rhs.id
+        }
     }
 
-    private func reachabilityKey(forProviderID providerID: String) -> String? {
-        switch providerID.lowercased() {
-        case "claude-bridge":
+    private static func canonicalProviderID(_ raw: String) -> String {
+        let lower = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        switch lower {
+        case "claude-bridge", "anthropic":
             return "anthropic"
-        case "openai-codex":
+        case "openai-codex", "openai":
             return "openai"
-        case "xai-oauth":
+        case "xai-oauth", "xai":
             return "xai"
-        case "opencode-go":
+        case "opencode-go", "opencode":
+            return "opencode"
+        case "antigravity-cli", "antigravity":
+            return "antigravity"
+        case "cursor":
+            return "cursor"
+        case "deepseek":
+            return "deepseek"
+        case "google":
+            return "google"
+        default:
+            return lower
+        }
+    }
+
+    private static func reachabilityKey(forProviderID providerID: String) -> String? {
+        switch canonicalProviderID(providerID) {
+        case "anthropic":
+            return "anthropic"
+        case "openai":
+            return "openai"
+        case "xai":
+            return "xai"
+        case "opencode":
             return "opencode"
         default:
             return nil
         }
     }
 
-    private func providerID(forCloudHost host: String) -> String {
+    private static func providerID(forCloudHost host: String) -> String {
         switch host {
         case "api.anthropic.com":
             return "anthropic"
@@ -1329,29 +1847,21 @@ public actor CloudUsageCollector: TelemetryCollector {
         }
     }
 
-    private func displayName(forProviderID id: String) -> String {
-        switch id.lowercased() {
+    private static func displayName(forProviderID id: String) -> String {
+        switch canonicalProviderID(id) {
         case "anthropic":
-            return "Anthropic"
-        case "claude-bridge":
-            return "Claude Bridge"
+            return "Claude (Anthropic)"
         case "openai":
-            return "OpenAI"
-        case "openai-codex":
-            return "OpenAI Codex"
+            return "OpenAI & Codex"
         case "deepseek":
             return "DeepSeek"
         case "xai":
-            return "xAI"
-        case "xai-oauth":
-            return "xAI Grok"
+            return "xAI & Grok"
         case "google":
             return "Google Gemini"
-        case "antigravity-cli":
-            return "Antigravity CLI"
+        case "antigravity":
+            return "Antigravity (Gemini & 3P)"
         case "opencode":
-            return "OpenCode"
-        case "opencode-go":
             return "OpenCode Go"
         case "cursor":
             return "Cursor"

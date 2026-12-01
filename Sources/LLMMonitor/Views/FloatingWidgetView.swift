@@ -7,8 +7,12 @@ struct FloatingWidgetView: View {
     private var snapshot: TelemetrySnapshot { viewModel.snapshot }
     private var isCompact: Bool { viewModel.config.floatingWidgetCompact }
 
+    private var openAIApps: [LocalProcessInfo] {
+        snapshot.local.runningProcesses.filter { $0.category.lowercased() == "agent" }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: isCompact ? 6 : 9) {
+        VStack(alignment: .leading, spacing: isCompact ? 6 : 8) {
             headerRow
 
             if isCompact {
@@ -20,6 +24,17 @@ struct FloatingWidgetView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .overlay(
+            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.24), Color.white.opacity(0.06)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 1
+                )
+        )
     }
 
     private var headerRow: some View {
@@ -29,13 +44,13 @@ struct FloatingWidgetView: View {
                 .frame(width: 7, height: 7)
 
             Text("LLMMonitor")
-                .font(.caption.weight(.semibold))
+                .font(.caption.weight(.bold))
                 .foregroundStyle(.primary)
 
             if viewModel.isRefreshing {
                 ProgressView()
                     .controlSize(.mini)
-                    .scaleEffect(0.75)
+                    .scaleEffect(0.7)
             } else if let updated = viewModel.lastUpdated {
                 Text(Formatters.relativeTime(updated))
                     .font(.caption2.monospacedDigit())
@@ -62,7 +77,7 @@ struct FloatingWidgetView: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
-            .help(isCompact ? "Expand Widget" : "Compact Widget")
+            .help(isCompact ? "Expand HUD" : "Compact HUD")
 
             Button {
                 viewModel.isFloatingWidgetVisible = false
@@ -72,26 +87,28 @@ struct FloatingWidgetView: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
-            .help("Hide Floating Widget")
+            .help("Hide Floating HUD")
         }
     }
 
+    // MARK: - Compact Mode (3 clean rows)
+
     private var compactSummaryRows: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 6) {
             // Row 1: Local GPU + Unified RAM
             HStack(spacing: 6) {
-                Image(systemName: "cpu")
+                Image(systemName: "cpu.fill")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 12)
+                    .foregroundStyle(Theme.coolStart)
+                    .frame(width: 13)
                 Text("Local")
-                    .font(.caption2.weight(.medium))
+                    .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
                 let gpu = snapshot.local.gpu
                 if gpu.available {
                     Text("GPU \(Formatters.percent(gpu.deviceUtilizationPct))")
-                        .font(.caption2.monospacedDigit().weight(.semibold))
+                        .font(.caption2.monospacedDigit().weight(.bold))
                         .foregroundStyle(Theme.utilizationColor(gpu.deviceUtilizationPct / 100.0))
                 } else {
                     Text("GPU --%")
@@ -99,20 +116,20 @@ struct FloatingWidgetView: View {
                         .foregroundStyle(.secondary)
                 }
                 if gpu.unifiedMemoryTotalBytes > 0 {
-                    Text("· RAM \(Formatters.bytes(gpu.unifiedMemoryUsedBytes))/\(Formatters.bytes(gpu.unifiedMemoryTotalBytes))")
+                    Text("· \(Formatters.bytes(gpu.unifiedMemoryUsedBytes))/\(Formatters.bytes(gpu.unifiedMemoryTotalBytes))")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
             }
 
-            // Row 2: Remote Fleet
+            // Row 2: Fleet GPUs + VRAM/Watts/Temp + Models
             HStack(spacing: 6) {
                 Image(systemName: "server.rack")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 12)
+                    .foregroundStyle(Color(red: 0.46, green: 0.76, blue: 0.18))
+                    .frame(width: 13)
                 Text("Fleet")
-                    .font(.caption2.weight(.medium))
+                    .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
                 let remote = snapshot.remote
@@ -121,13 +138,14 @@ struct FloatingWidgetView: View {
                         ? (remote.totalVRAMUsedMiB / remote.totalVRAMTotalMiB) * 100.0
                         : 0
                     Text("\(remote.totalGPUs)G \(Formatters.percent(vramPct))")
-                        .font(.caption2.monospacedDigit().weight(.semibold))
+                        .font(.caption2.monospacedDigit().weight(.bold))
+                        .foregroundStyle(Theme.utilizationColor(vramPct / 100.0))
                     Text("· \(Int(remote.totalPowerDrawW.rounded()))W")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                     if remote.maxTempC > 0 {
                         Text("· \(Int(remote.maxTempC.rounded()))°C")
-                            .font(.caption2.monospacedDigit())
+                            .font(.caption2.monospacedDigit().weight(.medium))
                             .foregroundStyle(Theme.temperatureColor(remote.maxTempC))
                     }
                     Text("· \(remote.activeModels.count)M")
@@ -140,14 +158,14 @@ struct FloatingWidgetView: View {
                 }
             }
 
-            // Row 3: Cloud 24h tokens/cost + lowest remaining quota pill
+            // Row 3: Cloud & Tightest Limit Pill
             HStack(spacing: 6) {
-                Image(systemName: "cloud")
+                Image(systemName: "gauge.with.dots.needle.67percent")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 12)
-                Text("Cloud")
-                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(Color(red: 0.48, green: 0.42, blue: 0.96))
+                    .frame(width: 13)
+                Text("Limits")
+                    .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
                 let cloud = snapshot.cloud
@@ -156,19 +174,22 @@ struct FloatingWidgetView: View {
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
 
-                if let lowest = lowestRemainingQuota {
-                    let remainingPct = max(0, (1.0 - (lowest.usedFraction ?? 0)) * 100.0)
-                    let pillColor = Theme.color(for: lowest.status, usedFraction: lowest.usedFraction)
-                    Text(lowest.status == .exhausted || remainingPct <= 0.5 ? "0% left" : "\(Int(remainingPct.rounded()))% left")
-                        .font(.caption2.monospacedDigit().weight(.semibold))
+                if let tightest = tightestQuota {
+                    let pillColor = Theme.color(for: tightest.status, usedFraction: tightest.usedFraction)
+                    let remText = Formatters.remainingText(status: tightest.status, usedFraction: tightest.usedFraction)
+                    Text("\(Theme.vendorStyle(for: tightest.provider).shortName) \(remText)")
+                        .font(.system(size: 9.5, weight: .bold).monospacedDigit())
                         .foregroundStyle(pillColor)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
-                        .background(Capsule().fill(pillColor.opacity(0.16)))
+                        .padding(.horizontal, 5.5)
+                        .padding(.vertical, 1.5)
+                        .background(Capsule(style: .continuous).fill(pillColor.opacity(0.16)))
+                        .lineLimit(1)
                 }
             }
         }
     }
+
+    // MARK: - Expanded Mode
 
     private var expandedContent: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -176,11 +197,15 @@ struct FloatingWidgetView: View {
             VStack(alignment: .leading, spacing: 4) {
                 let gpu = snapshot.local.gpu
                 HStack(spacing: 6) {
+                    Image(systemName: "cpu.fill")
+                        .font(.caption2)
+                        .foregroundStyle(Theme.coolStart)
                     Text(gpu.name)
                         .font(.caption2.weight(.semibold))
+                        .lineLimit(1)
                     Spacer()
                     Text(gpu.available ? "GPU \(Formatters.percent(gpu.deviceUtilizationPct))" : "GPU --%")
-                        .font(.caption2.monospacedDigit().weight(.semibold))
+                        .font(.caption2.monospacedDigit().weight(.bold))
                         .foregroundStyle(gpu.available ? Theme.utilizationColor(gpu.deviceUtilizationPct / 100.0) : .secondary)
                     if gpu.unifiedMemoryTotalBytes > 0 {
                         Text("· \(Formatters.bytes(gpu.unifiedMemoryUsedBytes))/\(Formatters.bytes(gpu.unifiedMemoryTotalBytes))")
@@ -191,21 +216,24 @@ struct FloatingWidgetView: View {
                 GPUSparklineView(
                     samples: snapshot.local.utilizationHistory,
                     tint: Theme.utilizationColor(gpu.deviceUtilizationPct / 100.0),
-                    height: 24
+                    height: 22
                 )
             }
 
-            Divider().opacity(0.35)
+            Divider().opacity(0.32)
 
-            // Remote Fleet Hosts + Active Models
-            VStack(alignment: .leading, spacing: 4) {
+            // Visual GPU Fleet Micro-Grid
+            VStack(alignment: .leading, spacing: 5) {
                 let remote = snapshot.remote
                 HStack {
-                    Text("Remote Fleet")
+                    Image(systemName: "server.rack")
+                        .font(.caption2)
+                        .foregroundStyle(Color(red: 0.46, green: 0.76, blue: 0.18))
+                    Text("GPU Fleet")
                         .font(.caption2.weight(.semibold))
                     Spacer()
                     if remote.totalGPUs > 0 {
-                        Text("\(remote.totalGPUs) GPUs · \(Int(remote.totalPowerDrawW.rounded()))W · \(Int(remote.maxTempC.rounded()))°C")
+                        Text("\(remote.totalGPUs)G · \(Int(remote.totalPowerDrawW.rounded()))W · \(Int(remote.maxTempC.rounded()))°C")
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
                     } else {
@@ -215,35 +243,85 @@ struct FloatingWidgetView: View {
                     }
                 }
 
-                ForEach(remote.hosts.prefix(2)) { host in
-                    let frac = host.vramTotalMiB > 0 ? host.vramUsedMiB / host.vramTotalMiB : 0
-                    HStack(spacing: 6) {
-                        Text(host.host)
-                            .font(.caption2)
-                            .frame(width: 72, alignment: .leading)
-                            .lineLimit(1)
-                        MetricBar(fraction: frac, height: 5)
-                        Text("\(Formatters.percent(frac * 100))")
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .frame(width: 34, alignment: .trailing)
+                if !remote.hosts.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(remote.hosts.prefix(3)) { host in
+                            let frac = host.vramTotalMiB > 0 ? host.vramUsedMiB / host.vramTotalMiB : 0
+                            HStack(spacing: 6) {
+                                Text(host.host)
+                                    .font(.caption2.weight(.medium))
+                                    .frame(width: 66, alignment: .leading)
+                                    .lineLimit(1)
+
+                                // Individual GPU micro-pips
+                                if !host.devices.isEmpty {
+                                    HStack(spacing: 2.5) {
+                                        ForEach(host.devices) { gpu in
+                                            gpuMicroPip(gpu)
+                                        }
+                                    }
+                                    Spacer(minLength: 2)
+                                } else {
+                                    MetricBar(fraction: frac, height: 5)
+                                }
+
+                                Text(Formatters.percent(frac * 100))
+                                    .font(.caption2.monospacedDigit().weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 30, alignment: .trailing)
+                            }
+                        }
                     }
                 }
 
                 if !remote.activeModels.isEmpty {
                     Text(remote.activeModels.prefix(3).map(\.model).joined(separator: " · "))
-                        .font(.caption2)
+                        .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
             }
 
-            Divider().opacity(0.35)
+            // Open AI Apps Pill Row (when any are open)
+            if !openAIApps.isEmpty {
+                Divider().opacity(0.32)
 
-            // Top Cloud Quotas
-            VStack(alignment: .leading, spacing: 4) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 5) {
+                        ForEach(openAIApps.prefix(6)) { app in
+                            HStack(spacing: 4) {
+                                Circle()
+                                    .fill(Theme.color(for: .online))
+                                    .frame(width: 5, height: 5)
+                                Text(app.name)
+                                    .font(.system(size: 10, weight: .medium))
+                                    .lineLimit(1)
+                                if app.instanceCount > 1 {
+                                    Text("×\(app.instanceCount)")
+                                        .font(.system(size: 9, weight: .bold).monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2.5)
+                            .background(
+                                Capsule(style: .continuous)
+                                    .fill(Theme.color(for: .online).opacity(0.12))
+                            )
+                        }
+                    }
+                }
+            }
+
+            Divider().opacity(0.32)
+
+            // Top 5 Provider Limits
+            VStack(alignment: .leading, spacing: 4.5) {
                 HStack {
-                    Text("Cloud Quotas")
+                    Image(systemName: "gauge.with.dots.needle.67percent")
+                        .font(.caption2)
+                        .foregroundStyle(Color(red: 0.48, green: 0.42, blue: 0.96))
+                    Text("Provider Limits")
                         .font(.caption2.weight(.semibold))
                     Spacer()
                     let totalTok = snapshot.cloud.totalInputTokens24h + snapshot.cloud.totalOutputTokens24h
@@ -252,25 +330,43 @@ struct FloatingWidgetView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                if topCloudQuotas.isEmpty {
+                if topProviderQuotas.isEmpty {
                     Text("No active quota windows")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 } else {
-                    ForEach(topCloudQuotas.prefix(3)) { quota in
-                        let used = quota.usedFraction ?? 0
+                    ForEach(topProviderQuotas.prefix(5)) { quota in
+                        let used = quota.status == .exhausted ? 1.0 : (quota.usedFraction ?? 0)
                         let color = Theme.color(for: quota.status, usedFraction: quota.usedFraction)
-                        HStack(spacing: 6) {
-                            Text("\(quota.provider) · \(quota.label)")
-                                .font(.caption2)
+                        let remText = Formatters.remainingText(status: quota.status, usedFraction: quota.usedFraction)
+                        let shortReset = Formatters.shortResetCountdown(quota.resetsAt)
+
+                        HStack(spacing: 5) {
+                            Text(Formatters.providerDisplayName(quota.provider))
+                                .font(.caption2.weight(.medium))
                                 .lineLimit(1)
-                            Spacer()
-                            MetricBar(fraction: used, tint: color, height: 4)
-                                .frame(width: 68)
-                            Text(quota.usedFraction.map { Formatters.percent($0 * 100) } ?? "N/A")
-                                .font(.caption2.monospacedDigit())
+
+                            Spacer(minLength: 2)
+
+                            if let shortReset {
+                                Text(shortReset)
+                                    .font(.system(size: 9.5).monospacedDigit())
+                                    .foregroundStyle(.tertiary)
+                                    .lineLimit(1)
+                            }
+
+                            MetricBar(
+                                fraction: used,
+                                tint: quota.status == .exhausted ? Theme.hotEnd : nil,
+                                height: 4
+                            )
+                            .frame(width: 52)
+
+                            Text(remText)
+                                .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
                                 .foregroundStyle(color)
-                                .frame(width: 34, alignment: .trailing)
+                                .frame(width: 52, alignment: .trailing)
+                                .lineLimit(1)
                         }
                     }
                 }
@@ -278,23 +374,43 @@ struct FloatingWidgetView: View {
         }
     }
 
+    private func gpuMicroPip(_ gpu: RemoteGPUDevice) -> some View {
+        let vramFrac = gpu.vramTotalMiB > 0 ? min(max(gpu.vramUsedMiB / gpu.vramTotalMiB, 0), 1) : 0
+        let utilFrac = gpu.utilizationPct.map { min(max($0 / 100.0, 0), 1) } ?? vramFrac
+        let load = max(utilFrac, vramFrac)
+        let pipColor = Theme.utilizationColor(load)
+
+        return ZStack(alignment: .bottom) {
+            RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                .fill(Color.primary.opacity(0.12))
+            RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                .fill(pipColor)
+                .frame(height: max(3, 14 * load))
+        }
+        .frame(width: 10, height: 14)
+        .help("\(gpu.host) GPU \(gpu.index) · \(Formatters.shortGPUName(gpu.name)) · VRAM \(Formatters.percent(vramFrac * 100))")
+    }
+
     private var allQuotas: [CloudQuotaWindow] {
         snapshot.cloud.providers.flatMap(\.quotas)
     }
 
-    private var lowestRemainingQuota: CloudQuotaWindow? {
+    private var tightestQuota: CloudQuotaWindow? {
         allQuotas
-            .filter { $0.usedFraction != nil }
-            .max { ($0.usedFraction ?? 0) < ($1.usedFraction ?? 0) }
+            .filter { $0.usedFraction != nil || $0.status == .exhausted }
+            .max { lhs, rhs in
+                let l = lhs.status == .exhausted ? 2.0 : (lhs.usedFraction ?? -1.0)
+                let r = rhs.status == .exhausted ? 2.0 : (rhs.usedFraction ?? -1.0)
+                return l < r
+            }
     }
 
-    private var topCloudQuotas: [CloudQuotaWindow] {
-        allQuotas
-            .sorted { lhs, rhs in
-                let lu = lhs.usedFraction ?? -1
-                let ru = rhs.usedFraction ?? -1
-                if lu != ru { return lu > ru }
-                return lhs.provider < rhs.provider
-            }
+    private var topProviderQuotas: [CloudQuotaWindow] {
+        allQuotas.sorted { lhs, rhs in
+            let l = lhs.status == .exhausted ? 2.0 : (lhs.usedFraction ?? -1.0)
+            let r = rhs.status == .exhausted ? 2.0 : (rhs.usedFraction ?? -1.0)
+            if l != r { return l > r }
+            return lhs.provider < rhs.provider
+        }
     }
 }

@@ -1,6 +1,7 @@
 import AppKit
 import LLMMonitorCore
 import Observation
+import QuartzCore
 import SwiftUI
 
 @MainActor
@@ -12,8 +13,8 @@ final class FloatingPanel: NSPanel {
 @MainActor
 final class FloatingPanelController: NSObject, NSWindowDelegate {
     private static let frameDefaultsKey = "LLMMonitor.FloatingPanelFrame"
-    private static let compactSize = NSSize(width: 290, height: 116)
-    private static let expandedSize = NSSize(width: 350, height: 275)
+    private static let compactSize = NSSize(width: 316, height: 126)
+    private static let expandedSize = NSSize(width: 390, height: 356)
 
     private let viewModel: MonitorViewModel
     private let panel: FloatingPanel
@@ -48,15 +49,15 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         panel.isOpaque = false
         panel.hasShadow = true
         panel.hidesOnDeactivate = false
-        panel.minSize = NSSize(width: 260, height: 108)
-        panel.maxSize = NSSize(width: 520, height: 420)
+        panel.minSize = NSSize(width: 280, height: 116)
+        panel.maxSize = NSSize(width: 560, height: 520)
 
         let visualEffect = NSVisualEffectView(frame: NSRect(origin: .zero, size: initialFrame.size))
         visualEffect.material = .hudWindow
         visualEffect.blendingMode = .behindWindow
         visualEffect.state = .active
         visualEffect.wantsLayer = true
-        visualEffect.layer?.cornerRadius = 14
+        visualEffect.layer?.cornerRadius = 15
         visualEffect.layer?.masksToBounds = true
 
         let hostingView = NSHostingView(rootView: FloatingWidgetView(viewModel: viewModel))
@@ -131,9 +132,17 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         )
         let clamped = Self.clampFrame(candidate, visibleFrames: NSScreen.screens.map(\.visibleFrame))
         isUpdatingFrame = true
-        panel.setFrame(clamped, display: true, animate: true)
-        isUpdatingFrame = false
-        persistFrame(clamped)
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.22
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            panel.animator().setFrame(clamped, display: true)
+        } completionHandler: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isUpdatingFrame = false
+                self.persistFrame(clamped)
+            }
+        }
     }
 
     func windowDidMove(_ notification: Notification) {

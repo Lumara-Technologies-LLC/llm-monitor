@@ -120,6 +120,12 @@ public struct SystemLocalHardwareReader: LocalHardwareReader {
         )
     }
 
+    struct RawProcessEntry: Sendable, Equatable {
+        let pid: Int32
+        let name: String
+        let path: String
+    }
+
     public func listLLMProcesses() -> [LocalProcessInfo] {
         let estimatedCount = Darwin.proc_listallpids(nil, 0)
         guard estimatedCount > 0 else {
@@ -139,8 +145,8 @@ public struct SystemLocalHardwareReader: LocalHardwareReader {
         }
 
         let countToInspect = min(Int(actualCount), pids.count)
-        var matches: [LocalProcessInfo] = []
-        matches.reserveCapacity(8)
+        var rawEntries: [RawProcessEntry] = []
+        rawEntries.reserveCapacity(countToInspect)
 
         for index in 0..<countToInspect {
             let pid = pids[index]
@@ -160,18 +166,63 @@ public struct SystemLocalHardwareReader: LocalHardwareReader {
             }
             let procPath = pathLen > 0 ? Self.decodeCString(pathBuffer) : ""
 
-            let command = procPath.isEmpty ? procName : procPath
-            guard !command.isEmpty else { continue }
-
-            if Self.matchesKnownLLMProcess(name: procName, path: procPath) {
-                let displayName = procName.isEmpty
-                    ? URL(fileURLWithPath: procPath).lastPathComponent
-                    : procName
-                matches.append(LocalProcessInfo(id: pid, name: displayName, command: command))
+            if !procName.isEmpty || !procPath.isEmpty {
+                rawEntries.append(RawProcessEntry(pid: pid, name: procName, path: procPath))
             }
         }
 
-        return matches.sorted {
+        return Self.classifyAndGroupProcesses(rawEntries)
+    }
+
+    static func classifyAndGroupProcesses(_ entries: [RawProcessEntry]) -> [LocalProcessInfo] {
+        var runtimes: [LocalProcessInfo] = []
+        var groupedAgents: [String: [RawProcessEntry]] = [:]
+
+        for entry in entries {
+            let command = entry.path.isEmpty ? entry.name : entry.path
+            guard !command.isEmpty else { continue }
+
+            if isExcludedProcess(name: entry.name, path: entry.path) {
+                continue
+            }
+
+            if matchesKnownRuntimeProcess(name: entry.name, path: entry.path) {
+                let displayName = entry.name.isEmpty
+                    ? URL(fileURLWithPath: entry.path).lastPathComponent
+                    : entry.name
+                runtimes.append(
+                    LocalProcessInfo(
+                        id: entry.pid,
+                        name: displayName,
+                        command: command,
+                        category: "runtime",
+                        instanceCount: 1
+                    )
+                )
+            } else if let agentName = normalizedAgentName(name: entry.name, path: entry.path) {
+                groupedAgents[agentName, default: []].append(entry)
+            }
+        }
+
+        var results = runtimes
+        for (agentName, group) in groupedAgents {
+            guard let representative = preferredRepresentative(in: group) else { continue }
+            let repCommand = representative.path.isEmpty ? representative.name : representative.path
+            results.append(
+                LocalProcessInfo(
+                    id: representative.pid,
+                    name: agentName,
+                    command: repCommand,
+                    category: "agent",
+                    instanceCount: group.count
+                )
+            )
+        }
+
+        return results.sorted {
+            if $0.category != $1.category {
+                return $0.category == "runtime"
+            }
             if $0.name.caseInsensitiveCompare($1.name) != .orderedSame {
                 return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
             }
@@ -179,37 +230,161 @@ public struct SystemLocalHardwareReader: LocalHardwareReader {
         }
     }
 
-    private static func matchesKnownLLMProcess(name: String, path: String) -> Bool {
+    private static func isExcludedProcess(name: String, path: String) -> Bool {
         let lowerName = name.lowercased()
         let lastComponent = URL(fileURLWithPath: path).lastPathComponent.lowercased()
         let lowerPath = path.lowercased()
 
-        // Exclude this monitor app itself if somehow named similarly.
-        if lowerName == "llmmonitor" || lastComponent == "llmmonitor" {
-            return false
-        }
+        let excludedNames: Set<String> = [
+            "llmmonitor",
+            "cursoruiviewservice",
+            "mtlcompilerservice",
+            "audiocomponentregistrar",
+            "textcomposerd"
+        ]
 
-        let exactOrPrefixTokens = [
+        if excludedNames.contains(lowerName) || excludedNames.contains(lastComponent) {
+            return true
+        }
+        if lowerPath.contains("/llmmonitor.app/") {
+            return true
+        }
+        if lowerPath.hasPrefix("/system/library/") {
+            return true
+        }
+        for excluded in excludedNames where lowerPath.contains("/\(excluded)") {
+            return true
+        }
+        return false
+    }
+
+    private static func matchesKnownRuntimeProcess(name: String, path: String) -> Bool {
+        let lowerName = name.lowercased()
+        let lastComponent = URL(fileURLWithPath: path).lastPathComponent.lowercased()
+        let lowerPath = path.lowercased()
+
+        let runtimeTokens = [
             "ollama",
             "mtplx",
             "llama-server",
             "vllm",
             "lm studio",
             "lm-studio",
-            "lmstudio"
+            "lmstudio",
+            "mlx_lm",
+            "mlx-lm"
         ]
 
-        for token in exactOrPrefixTokens {
+        for token in runtimeTokens {
             if lowerName.contains(token) || lastComponent.contains(token) {
                 return true
             }
         }
 
-        if lowerPath.contains("/lm studio.app/") || lowerPath.contains("/ollama.app/") {
+        if lowerName == "tabby"
+            || lowerName.hasPrefix("tabby")
+            || lastComponent == "tabby"
+            || lastComponent.hasPrefix("tabby")
+            || lowerPath.contains("tabbyapi") {
+            return true
+        }
+
+        if lowerPath.contains("/lm studio.app/")
+            || lowerPath.contains("/ollama.app/")
+            || lowerPath.contains("mlx_lm") {
             return true
         }
 
         return false
+    }
+
+    private static func normalizedAgentName(name: String, path: String) -> String? {
+        let lowerName = name.lowercased()
+        let lastComponent = URL(fileURLWithPath: path).lastPathComponent.lowercased()
+        let lowerPath = path.lowercased()
+
+        if lowerPath.contains("/cursor.app/")
+            || lowerName == "cursor"
+            || lowerName.hasPrefix("cursor ")
+            || lowerName.hasPrefix("cursor-")
+            || lastComponent == "cursor"
+            || lastComponent.hasPrefix("cursor ")
+            || lastComponent.hasPrefix("cursor-") {
+            return "Cursor"
+        }
+
+        if lowerPath.contains("/codex.app/")
+            || lowerPath.contains("/chatgpt.app/")
+            || lowerName.contains("codex")
+            || lastComponent.contains("codex")
+            || lowerName.contains("chatgpt")
+            || lastComponent.contains("chatgpt") {
+            return "Codex / ChatGPT"
+        }
+
+        if lowerPath.contains("/claude.app/")
+            || lowerName == "claude"
+            || lowerName.hasPrefix("claude ")
+            || lowerName.hasPrefix("claude-")
+            || lastComponent == "claude"
+            || lastComponent.hasPrefix("claude ")
+            || lastComponent.hasPrefix("claude-") {
+            return "Claude"
+        }
+
+        if lowerPath.contains("/hermes.app/")
+            || lowerPath.contains("/hermes-agent/")
+            || lowerName == "hermes"
+            || lowerName.hasPrefix("hermes ")
+            || lowerName.hasPrefix("hermes-")
+            || lowerName.hasPrefix("hermes_")
+            || lastComponent == "hermes"
+            || lastComponent.hasPrefix("hermes ")
+            || lastComponent.hasPrefix("hermes-")
+            || lastComponent.hasPrefix("hermes_") {
+            return "Hermes"
+        }
+
+        if lowerName == "omp"
+            || lastComponent == "omp"
+            || lowerName.hasPrefix("omp-")
+            || lastComponent.hasPrefix("omp-")
+            || lowerName.hasPrefix("omp ")
+            || lastComponent.hasPrefix("omp ") {
+            return "OMP"
+        }
+
+        if lowerPath.contains("/opencode.app/")
+            || lowerName.contains("opencode")
+            || lastComponent.contains("opencode") {
+            return "OpenCode"
+        }
+
+        if lowerPath.contains("/antigravity.app/")
+            || lowerName.contains("antigravity")
+            || lastComponent.contains("antigravity") {
+            return "Antigravity"
+        }
+
+        return nil
+    }
+
+    private static func preferredRepresentative(in group: [RawProcessEntry]) -> RawProcessEntry? {
+        func isHelper(_ entry: RawProcessEntry) -> Bool {
+            let lowerName = entry.name.lowercased()
+            let lastComponent = URL(fileURLWithPath: entry.path).lastPathComponent.lowercased()
+            let helperTokens = ["helper", "renderer", "gpu", "plugin", "crashpad"]
+            return helperTokens.contains { lowerName.contains($0) || lastComponent.contains($0) }
+        }
+
+        return group.min { lhs, rhs in
+            let lhsHelper = isHelper(lhs)
+            let rhsHelper = isHelper(rhs)
+            if lhsHelper != rhsHelper {
+                return !lhsHelper
+            }
+            return lhs.pid < rhs.pid
+        }
     }
 
     private static func readMemoryPressureLevel(usedBytes: UInt64, totalBytes: UInt64) -> MemoryPressureLevel {

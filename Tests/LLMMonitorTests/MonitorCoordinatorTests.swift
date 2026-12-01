@@ -135,7 +135,7 @@ final class MonitorCoordinatorTests: XCTestCase {
         XCTAssertEqual(snapshot.activeLocalModelsCount, 1)
         XCTAssertEqual(snapshot.sources.first { $0.id == "fleet-dashboard" }?.health, .offline)
         XCTAssertEqual(snapshot.sources.first { $0.id == "cloud-bridge" }?.health, .online)
-        XCTAssertEqual(snapshot.cloud.providers.first { $0.id == "claude-bridge" }?.quotas.first?.usedFraction, 0.25)
+        XCTAssertEqual(snapshot.cloud.providers.first { $0.id == "anthropic" }?.quotas.first?.usedFraction, 0.25)
     }
 
     func testConfigStoreSaveLoadRoundTripAndClamping() throws {
@@ -287,5 +287,38 @@ final class MonitorCoordinatorTests: XCTestCase {
 
         await coordinator.startPolling { _ in }
         await coordinator.stopPolling()
+    }
+
+    func testOverallHealthIgnoresOfflineOptionalLocalRuntimes() {
+        let healthySnapshot = TelemetrySnapshot(
+            sources: [
+                SourceStatus(id: "local-gpu", name: "Apple Silicon GPU", scope: .local, health: .online),
+                SourceStatus(id: "ollama", name: "Ollama", scope: .local, health: .offline),
+                SourceStatus(id: "mtplx-8000", name: "MTPLX (8000)", scope: .local, health: .offline),
+                SourceStatus(id: "mtplx-8002", name: "MTPLX (8002)", scope: .local, health: .offline),
+                SourceStatus(id: "lmstudio", name: "LM Studio", scope: .local, health: .offline),
+                SourceStatus(id: "local-discovered-8645", name: "Local Discovered", scope: .local, health: .offline),
+                SourceStatus(id: "fleet-dashboard", name: "Fleet Dashboard", scope: .remote, health: .unconfigured),
+                SourceStatus(id: "cloud-reachability", name: "Cloud Reachability", scope: .cloud, health: .online)
+            ]
+        )
+        XCTAssertEqual(healthySnapshot.overallHealth, .online)
+
+        let degradedCustomSnapshot = TelemetrySnapshot(
+            sources: [
+                SourceStatus(id: "local-gpu", name: "Apple Silicon GPU", scope: .local, health: .online),
+                SourceStatus(id: "ollama", name: "Ollama", scope: .local, health: .offline),
+                SourceStatus(id: "custom-endpoint-1", name: "GPU Node", scope: .remote, health: .offline)
+            ]
+        )
+        XCTAssertEqual(degradedCustomSnapshot.overallHealth, .degraded)
+
+        let degradedCloudDBSnapshot = TelemetrySnapshot(
+            sources: [
+                SourceStatus(id: "local-gpu", name: "Apple Silicon GPU", scope: .local, health: .online),
+                SourceStatus(id: "cloud-omp-db", name: "OMP Telemetry DB", scope: .cloud, health: .degraded)
+            ]
+        )
+        XCTAssertEqual(degradedCloudDBSnapshot.overallHealth, .degraded)
     }
 }

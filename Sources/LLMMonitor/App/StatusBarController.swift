@@ -7,6 +7,7 @@ import SwiftUI
 final class StatusBarController: NSObject, NSPopoverDelegate {
     private let viewModel: MonitorViewModel
     private let onOpenSettings: () -> Void
+    private let onPopOut: () -> Void
     private let onQuit: () -> Void
 
     private let statusItem: NSStatusItem
@@ -16,10 +17,12 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     init(
         viewModel: MonitorViewModel,
         onOpenSettings: @escaping () -> Void,
+        onPopOut: @escaping () -> Void,
         onQuit: @escaping () -> Void
     ) {
         self.viewModel = viewModel
         self.onOpenSettings = onOpenSettings
+        self.onPopOut = onPopOut
         self.onQuit = onQuit
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         self.popover = NSPopover()
@@ -46,7 +49,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     }
 
     private func configurePopover() {
-        popover.contentSize = NSSize(width: 440, height: 560)
+        popover.contentSize = NSSize(width: 540, height: 660)
         popover.behavior = .transient
         popover.animates = true
         popover.delegate = self
@@ -60,7 +63,12 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
             onQuit: { [weak self] in
                 self?.popover.performClose(nil)
                 self?.onQuit()
-            }
+            },
+            onPopOut: { [weak self] in
+                self?.popover.performClose(nil)
+                self?.onPopOut()
+            },
+            isPopOutWindow: false
         )
         popover.contentViewController = NSHostingController(rootView: rootView)
     }
@@ -83,33 +91,32 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         guard let button = statusItem.button else { return }
         let snapshot = viewModel.snapshot
 
-        let symbolName = "cpu"
-        let baseImage = NSImage(systemSymbolName: symbolName, accessibilityDescription: "LLMMonitor")
-        if let baseImage {
+        let symbolName = "cpu.fill"
+        if let baseImage = NSImage(systemSymbolName: symbolName, accessibilityDescription: "LLMMonitor") {
             let symbolConfig = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
             let configured = baseImage.withSymbolConfiguration(symbolConfig) ?? baseImage
             configured.isTemplate = true
             button.image = configured
         }
 
-        switch snapshot.overallHealth {
-        case .online, .unconfigured:
-            button.contentTintColor = nil
-        case .degraded:
-            button.contentTintColor = .systemOrange
-        case .offline:
+        let isCriticalThermal = snapshot.local.gpu.thermalState == .critical || snapshot.remote.maxTempC >= 88
+        if snapshot.overallHealth == .offline || isCriticalThermal {
             button.contentTintColor = .systemRed
+        } else {
+            button.contentTintColor = nil
         }
 
+        let fleetGPUs = snapshot.remote.totalGPUs
         let titleText: String
         if snapshot.local.gpu.available {
             let gpuPct = Int(snapshot.local.gpu.deviceUtilizationPct.rounded())
-            let modelCount = snapshot.activeRemoteModelsCount
-            if modelCount > 0 {
-                titleText = "GPU \(gpuPct)% · \(modelCount)M"
+            if fleetGPUs > 0 {
+                titleText = "GPU \(gpuPct)% · \(fleetGPUs)G"
             } else {
                 titleText = "GPU \(gpuPct)%"
             }
+        } else if fleetGPUs > 0 {
+            titleText = "Fleet \(fleetGPUs)G"
         } else {
             titleText = "GPU --%"
         }
@@ -154,7 +161,11 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         refreshItem.target = self
         menu.addItem(refreshItem)
 
-        let widgetTitle = viewModel.isFloatingWidgetVisible ? "Hide Floating Widget" : "Show Floating Widget"
+        let popOutItem = NSMenuItem(title: "Open Dashboard Window", action: #selector(menuOpenPopOut), keyEquivalent: "d")
+        popOutItem.target = self
+        menu.addItem(popOutItem)
+
+        let widgetTitle = viewModel.isFloatingWidgetVisible ? "Hide Floating HUD" : "Show Floating HUD"
         let toggleWidgetItem = NSMenuItem(title: widgetTitle, action: #selector(menuToggleFloatingWidget), keyEquivalent: "w")
         toggleWidgetItem.target = self
         menu.addItem(toggleWidgetItem)
@@ -181,6 +192,11 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         Task { [weak self] in
             await self?.viewModel.refreshNow()
         }
+    }
+
+    @objc
+    private func menuOpenPopOut() {
+        onPopOut()
     }
 
     @objc

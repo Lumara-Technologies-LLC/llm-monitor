@@ -126,6 +126,7 @@ final class AllowlistPolicyTests: XCTestCase {
             "\(root)/.omp/agent/agent.db",
             "\(root)/.omp/agent/claude-bridge/usage.json",
             "\(root)/.claude/projects/demo/session.jsonl",
+            "\(root)/.codex/sessions/2026/12/01/rollout-1.jsonl",
             "\(root)/.hermes/state.db",
             "\(root)/.local/share/opencode/opencode.db",
             "\(root)/.local/state/ds-worker/run-1.json",

@@ -334,6 +334,140 @@ final class RemoteFleetCollectorTests: XCTestCase {
         XCTAssertEqual(s2.first { $0.id == "fleet-dashboard" }?.health, .degraded)
     }
 
+    func testDCGMAndNvidiaSmiPrometheusGPUExporterParsingAndHostDeduplication() async throws {
+        let transport = MockHTTPTransport()
+        configureDefaultFleetRoutes(on: transport)
+
+        let dcgmMetrics = """
+        # HELP DCGM_FI_DEV_GPU_UTIL GPU utilization (in %).
+        DCGM_FI_DEV_GPU_UTIL{gpu="0",modelName="NVIDIA RTX A6000",Hostname="gpu-node-3"} 78
+        DCGM_FI_DEV_FB_USED{gpu="0",modelName="NVIDIA RTX A6000",Hostname="gpu-node-3"} 30000
+        DCGM_FI_DEV_FB_FREE{gpu="0",modelName="NVIDIA RTX A6000",Hostname="gpu-node-3"} 19152
+        DCGM_FI_DEV_GPU_TEMP{gpu="0",modelName="NVIDIA RTX A6000",Hostname="gpu-node-3"} 75
+        DCGM_FI_DEV_POWER_USAGE{gpu="0",modelName="NVIDIA RTX A6000",Hostname="gpu-node-3"} 250.5
+        DCGM_FI_DEV_SM_CLOCK{gpu="0",modelName="NVIDIA RTX A6000",Hostname="gpu-node-3"} 1815
+        DCGM_FI_DEV_GPU_UTIL{gpu="1",modelName="NVIDIA RTX A6000",Hostname="gpu-node-3"} 40
+        DCGM_FI_DEV_FB_USED{gpu="1",modelName="NVIDIA RTX A6000",Hostname="gpu-node-3"} 12000
+        DCGM_FI_DEV_FB_FREE{gpu="1",modelName="NVIDIA RTX A6000",Hostname="gpu-node-3"} 37152
+        DCGM_FI_DEV_GPU_TEMP{gpu="1",modelName="NVIDIA RTX A6000",Hostname="gpu-node-3"} 62
+        DCGM_FI_DEV_POWER_USAGE{gpu="1",modelName="NVIDIA RTX A6000",Hostname="gpu-node-3"} 160.0
+        DCGM_FI_DEV_SM_CLOCK{gpu="1",modelName="NVIDIA RTX A6000",Hostname="gpu-node-3"} 1600
+        DCGM_FI_DEV_GPU_UTIL{gpu="0",modelName="NVIDIA GeForce RTX 3090",Hostname="gpu-node-1"} 99
+        """
+        transport.setData("http://192.0.2.40:9400/metrics", statusCode: 200, data: Data(dcgmMetrics.utf8))
+
+        let nvidiaSmiMetrics = """
+        nvidia_smi_utilization_gpu_ratio{index="0",name="NVIDIA L40S"} 0.55
+        nvidia_smi_memory_used_bytes{index="0",name="NVIDIA L40S"} 21474836480
+        nvidia_smi_memory_total_bytes{index="0",name="NVIDIA L40S"} 48318382080
+        nvidia_smi_temperature_gpu{index="0",name="NVIDIA L40S"} 66
+        nvidia_smi_power_draw_watts{index="0",name="NVIDIA L40S"} 210
+        nvidia_smi_power_limit_watts{index="0",name="NVIDIA L40S"} 350
+        nvidia_smi_clocks_current_sm_clock_hz{index="0",name="NVIDIA L40S"} 2100000000
+        """
+        transport.setData("http://192.0.2.41:9835/metrics", statusCode: 200, data: Data(nvidiaSmiMetrics.utf8))
+
+        let config = AppConfig(
+            fleetDashboardURL: "http://192.0.2.10:8765",
+            customEndpoints: [
+                CustomRemoteEndpoint(name: "DCGM Cluster", kind: .prometheusGPU, baseURL: "http://192.0.2.40:9400"),
+                CustomRemoteEndpoint(name: "gpu-node-4", kind: .prometheusGPU, baseURL: "http://192.0.2.41:9835/metrics")
+            ]
+        )
+
+        let collector = RemoteFleetCollector(
+            transport: transport,
+            fileSystem: MockFileSystemReading(),
+            homeDirectory: "/mock-home"
+        )
+        let (telemetry, sources) = await collector.collect(config: config, now: fixedNow)
+
+        // Hosts: gpu-node-1 & gpu-node-2 from /api/nodes + gpu-node-3 & gpu-node-4 from Prometheus (gpu-node-1 deduped)
+        XCTAssertEqual(telemetry.hosts.map(\.host), ["gpu-node-1", "gpu-node-2", "gpu-node-3", "gpu-node-4"])
+
+        let node3 = try XCTUnwrap(telemetry.hosts.first { $0.host == "gpu-node-3" })
+        XCTAssertEqual(node3.gpuCount, 2)
+        XCTAssertEqual(node3.vramUsedMiB, 42_000, accuracy: 0.1)
+        XCTAssertEqual(node3.vramTotalMiB, 98_304, accuracy: 0.1)
+        XCTAssertEqual(node3.powerDrawW, 410.5, accuracy: 0.1)
+        XCTAssertEqual(node3.maxTempC, 75.0, accuracy: 0.1)
+        XCTAssertEqual(node3.devices[0].name, "NVIDIA RTX A6000")
+        XCTAssertEqual(node3.devices[0].utilizationPct ?? 0, 78.0, accuracy: 0.1)
+        XCTAssertEqual(node3.devices[0].smClockMHz ?? 0, 1815.0, accuracy: 0.1)
+
+        let node4 = try XCTUnwrap(telemetry.hosts.first { $0.host == "gpu-node-4" })
+        XCTAssertEqual(node4.gpuCount, 1)
+        XCTAssertEqual(node4.devices[0].name, "NVIDIA L40S")
+        XCTAssertEqual(node4.devices[0].utilizationPct ?? 0, 55.0, accuracy: 0.1)
+        XCTAssertEqual(node4.devices[0].vramUsedMiB, 20_480, accuracy: 0.1)
+        XCTAssertEqual(node4.devices[0].vramTotalMiB, 46_080, accuracy: 0.1)
+        XCTAssertEqual(node4.devices[0].powerCapW ?? 0, 350.0, accuracy: 0.1)
+        XCTAssertEqual(node4.devices[0].smClockMHz ?? 0, 2100.0, accuracy: 0.1)
+
+        // Totals include overview summary (10 GPUs) + 3 newly added Prometheus GPUs
+        XCTAssertEqual(telemetry.totalGPUs, 13)
+        XCTAssertEqual(telemetry.maxTempC, 75.0, accuracy: 0.1)
+        XCTAssertEqual(sources.first { $0.name == "DCGM Cluster" }?.health, .online)
+        XCTAssertEqual(sources.first { $0.name == "gpu-node-4" }?.health, .online)
+    }
+
+    func testNodesSucceedingWhenOverviewTimesOutPopulatesGPUsAndMarksDashboardDegraded() async throws {
+        let transport = MockHTTPTransport()
+        configureDefaultFleetRoutes(on: transport)
+
+        // Simulate slow multi-host overview/usage/routing timing out while /api/nodes succeeds
+        transport.setTimeout("http://192.0.2.10:8765/api/overview")
+        transport.setTimeout("http://192.0.2.10:8765/api/usage?window=24h")
+        transport.setTimeout("http://192.0.2.10:8765/api/routing")
+
+        let collector = RemoteFleetCollector(
+            transport: transport,
+            fileSystem: MockFileSystemReading(),
+            homeDirectory: "/mock-home"
+        )
+        let config = AppConfig(fleetDashboardURL: "http://192.0.2.10:8765")
+
+        let (telemetry, sources) = await collector.collect(config: config, now: fixedNow)
+
+        XCTAssertEqual(telemetry.hosts.count, 2)
+        XCTAssertEqual(telemetry.totalGPUs, 3)
+        XCTAssertEqual(telemetry.totalVRAMUsedMiB, 83_000, accuracy: 0.1)
+        XCTAssertEqual(telemetry.totalVRAMTotalMiB, 98_304, accuracy: 0.1)
+        XCTAssertEqual(telemetry.totalPowerDrawW, 770, accuracy: 0.1)
+        XCTAssertEqual(telemetry.totalPowerCapW, 1000, accuracy: 0.1)
+        XCTAssertEqual(telemetry.maxTempC, 72, accuracy: 0.1)
+
+        XCTAssertEqual(sources.first { $0.id == "fleet-nodes" }?.health, .online)
+        XCTAssertEqual(sources.first { $0.id == "fleet-dashboard" }?.health, .degraded)
+    }
+
+    func testOpenAIEndpointFallsBackToTabbySingleModelEndpointOn404() async throws {
+        let transport = MockHTTPTransport()
+        transport.setStatus("http://192.0.2.50:5000/v1/models", statusCode: 404)
+        transport.setJSON(
+            "http://192.0.2.50:5000/v1/model",
+            statusCode: 200,
+            json: #"{"id":"Tabby-Model-70B-exl3","object":"model"}"#
+        )
+
+        let config = AppConfig(
+            customEndpoints: [
+                CustomRemoteEndpoint(name: "Tabby Node", kind: .openAICompatible, baseURL: "http://192.0.2.50:5000")
+            ]
+        )
+
+        let collector = RemoteFleetCollector(
+            transport: transport,
+            fileSystem: MockFileSystemReading(),
+            homeDirectory: "/mock-home"
+        )
+        let (telemetry, _) = await collector.collect(config: config, now: fixedNow)
+
+        let tabbyNode = try XCTUnwrap(telemetry.directNodes.first { $0.name == "Tabby Node" })
+        XCTAssertEqual(tabbyNode.health, .online)
+        XCTAssertEqual(tabbyNode.loadedModels, ["Tabby-Model-70B-exl3"])
+    }
+
     private func configureDefaultFleetRoutes(on transport: MockHTTPTransport) {
         transport.setJSON(
             "http://192.0.2.10:8765/api/overview",

@@ -5,7 +5,16 @@ struct CloudUsageSectionView: View {
     let cloud: CloudTelemetry
     let config: AppConfig
 
+    @State private var showAllCloudModels: Bool = false
     @State private var showSelfHostedToolRows: Bool = false
+
+    private var providersWithQuotas: [CloudProviderSummary] {
+        cloud.providers.filter { !$0.quotas.isEmpty }
+    }
+
+    private var reachabilityOnlyProviders: [CloudProviderSummary] {
+        cloud.providers.filter { $0.quotas.isEmpty }
+    }
 
     private var cloudModels: [CloudModelUsageSummary] {
         cloud.modelBreakdown.filter(\.isCloud)
@@ -15,18 +24,171 @@ struct CloudUsageSectionView: View {
         cloud.modelBreakdown.filter { !$0.isCloud }
     }
 
+    private var totalQuotaWindows: Int {
+        providersWithQuotas.reduce(0) { $0 + $1.quotas.count }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if !config.enableCloudUsage {
-                SectionCard(title: "Cloud Usage") {
-                    Text("Cloud usage monitoring is disabled in Settings.")
+                SectionCard(
+                    title: "Limits & Cloud",
+                    icon: "cloud.fill",
+                    accent: .secondary
+                ) {
+                    Text("Cloud usage and quota monitoring is disabled in Settings.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             } else {
+                modelLimitsHeroCard
+                if !reachabilityOnlyProviders.isEmpty {
+                    otherMonitoredProvidersCard
+                }
                 kpiCard
-                providerQuotasCard
                 modelBreakdownCard
+            }
+        }
+    }
+
+    private var modelLimitsHeroCard: some View {
+        SectionCard(
+            title: "Model Limits & Quotas",
+            subtitle: providersWithQuotas.isEmpty
+                ? "No active quota windows"
+                : "\(providersWithQuotas.count) providers · \(totalQuotaWindows) windows",
+            icon: "gauge.with.dots.needle.67percent",
+            accent: Theme.coolStart
+        ) {
+            if providersWithQuotas.isEmpty {
+                Text("No active subscription or rate-limit windows found in local tool telemetry yet.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(providersWithQuotas) { provider in
+                        VStack(alignment: .leading, spacing: 7) {
+                            HStack(spacing: 8) {
+                                VendorBadgeView(providerID: provider.id, size: 24)
+
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(resolvedProviderName(provider))
+                                        .font(.callout.weight(.semibold))
+                                        .lineLimit(1)
+
+                                    HStack(spacing: 6) {
+                                        if let latency = provider.reachabilityLatencyMs {
+                                            HStack(spacing: 3) {
+                                                Circle()
+                                                    .fill(Theme.color(for: provider.health))
+                                                    .frame(width: 5.5, height: 5.5)
+                                                Text(Formatters.latency(latency))
+                                                    .font(.caption2.monospacedDigit())
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                        } else {
+                                            HStack(spacing: 3) {
+                                                Circle()
+                                                    .fill(Theme.color(for: provider.health))
+                                                    .frame(width: 5.5, height: 5.5)
+                                                Text(Theme.label(for: provider.health))
+                                                    .font(.caption2)
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                        }
+
+                                        if provider.requests24h > 0 || provider.tokens24h > 0 {
+                                            Text("· \(provider.requests24h) req · \(Formatters.tokens(provider.tokens24h)) tok")
+                                                .font(.caption2.monospacedDigit())
+                                                .foregroundStyle(.tertiary)
+                                                .lineLimit(1)
+                                        }
+                                    }
+                                }
+
+                                Spacer(minLength: 4)
+
+                                if provider.estimatedCostUSD24h > 0 {
+                                    Text("\(Formatters.currency(provider.estimatedCostUSD24h)) / 24h")
+                                        .font(.caption2.monospacedDigit().weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(
+                                            Capsule(style: .continuous)
+                                                .fill(Color.primary.opacity(0.06))
+                                        )
+                                }
+                            }
+
+                            VStack(alignment: .leading, spacing: 7) {
+                                ForEach(provider.quotas) { quota in
+                                    QuotaProgressRow(quota: quota)
+                                }
+                            }
+                            .padding(.leading, 32)
+                        }
+
+                        if provider.id != providersWithQuotas.last?.id {
+                            Divider().opacity(0.35)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var otherMonitoredProvidersCard: some View {
+        SectionCard(
+            title: "Other Monitored Providers",
+            subtitle: "API reachable · pay-as-you-go / no local quota window",
+            icon: "network",
+            accent: .secondary
+        ) {
+            VStack(alignment: .leading, spacing: 7) {
+                ForEach(reachabilityOnlyProviders) { provider in
+                    HStack(spacing: 8) {
+                        VendorBadgeView(providerID: provider.id, size: 20)
+
+                        Text(resolvedProviderName(provider))
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(1)
+
+                        Spacer()
+
+                        if provider.requests24h > 0 {
+                            Text("\(provider.requests24h) req")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        if provider.estimatedCostUSD24h > 0 {
+                            Text(Formatters.currency(provider.estimatedCostUSD24h))
+                                .font(.caption2.monospacedDigit().weight(.medium))
+                                .foregroundStyle(.primary)
+                        }
+
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(Theme.color(for: provider.health))
+                                .frame(width: 6, height: 6)
+                            if let latency = provider.reachabilityLatencyMs {
+                                Text(Formatters.latency(latency))
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                Text(Theme.label(for: provider.health))
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(Theme.color(for: provider.health).opacity(0.12))
+                        )
+                    }
+                }
             }
         }
     }
@@ -34,9 +196,11 @@ struct CloudUsageSectionView: View {
     private var kpiCard: some View {
         SectionCard(
             title: "Cloud Usage KPIs (Cloud-Only)",
-            subtitle: "Excludes local & fleet calls"
+            subtitle: "Excludes local & fleet calls",
+            icon: "chart.line.uptrend.xyaxis",
+            accent: Theme.coolEnd
         ) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 kpiItem(label: "24h Req", value: "\(cloud.totalRequests24h)")
                 kpiItem(label: "24h Input", value: Formatters.tokens(cloud.totalInputTokens24h))
                 kpiItem(label: "24h Output", value: Formatters.tokens(cloud.totalOutputTokens24h))
@@ -46,116 +210,66 @@ struct CloudUsageSectionView: View {
         }
     }
 
-    private var providerQuotasCard: some View {
-        SectionCard(
-            title: "Providers & Quotas",
-            subtitle: "\(cloud.providers.count) providers"
-        ) {
-            if cloud.providers.isEmpty {
-                Text("No cloud provider telemetry available.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(cloud.providers) { provider in
-                        VStack(alignment: .leading, spacing: 5) {
-                            HStack(spacing: 6) {
-                                HealthBadge(health: provider.health, compact: true)
-                                Text(provider.displayName)
-                                    .font(.callout.weight(.semibold))
-                                if let latency = provider.reachabilityLatencyMs {
-                                    Text(Formatters.latency(latency))
-                                        .font(.caption2.monospacedDigit())
-                                        .foregroundStyle(.tertiary)
-                                }
-                                Spacer()
-                                if provider.requests24h > 0 || provider.tokens24h > 0 {
-                                    Text("\(provider.requests24h) req · \(Formatters.tokens(provider.tokens24h))")
-                                        .font(.caption2.monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                }
-                                if provider.estimatedCostUSD24h > 0 {
-                                    Text(Formatters.currency(provider.estimatedCostUSD24h))
-                                        .font(.caption2.monospacedDigit().weight(.medium))
-                                }
-                            }
+    private var modelBreakdownCard: some View {
+        let visibleModels = showAllCloudModels ? cloudModels : Array(cloudModels.prefix(10))
 
-                            if !provider.quotas.isEmpty {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    ForEach(provider.quotas) { quota in
-                                        quotaRow(quota)
-                                    }
-                                }
-                                .padding(.leading, 12)
-                            }
-                        }
-
-                        if provider.id != cloud.providers.last?.id {
-                            Divider().opacity(0.4)
+        return SectionCard(
+            title: "Per-Model & Tool Breakdown",
+            subtitle: "\(cloudModels.count) cloud model\(cloudModels.count == 1 ? "" : "s")",
+            icon: "list.bullet.rectangle.portrait.fill",
+            accent: Color(red: 0.48, green: 0.42, blue: 0.96),
+            trailing: cloudModels.count > 10
+                ? AnyView(
+                    Button(showAllCloudModels ? "Show less" : "Show all (\(cloudModels.count))") {
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            showAllCloudModels.toggle()
                         }
                     }
-                }
-            }
-        }
-    }
-
-    private func quotaRow(_ quota: CloudQuotaWindow) -> some View {
-        let color = Theme.color(for: quota.status, usedFraction: quota.usedFraction)
-        return VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 6) {
-                Text(quota.label)
-                    .font(.caption.weight(.medium))
-                    .lineLimit(1)
-                if quota.windowLabel != quota.label && !quota.windowLabel.isEmpty {
-                    Text(quota.windowLabel)
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
-                }
-                Spacer()
-                if let resetText = Formatters.resetCountdown(quota.resetsAt) {
-                    Text(resetText)
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-                Text(quota.usedFraction.map { Formatters.percent($0 * 100) } ?? "N/A")
-                    .font(.caption.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(color)
-            }
-
-            if let used = quota.usedFraction {
-                MetricBar(fraction: used, tint: color, height: 5)
-            } else {
-                MetricBar(fraction: 0, tint: .secondary, height: 4)
-            }
-        }
-    }
-
-    private var modelBreakdownCard: some View {
-        SectionCard(
-            title: "Per-Model & Tool Breakdown",
-            subtitle: "\(cloudModels.count) cloud"
+                    .font(.caption2.weight(.medium))
+                    .buttonStyle(.borderless)
+                )
+                : nil
         ) {
             if cloudModels.isEmpty && selfHostedToolModels.isEmpty {
                 Text("No local AI tool usage recorded in the last 7 days.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 7) {
                     if cloudModels.isEmpty {
                         Text("No cloud model calls in the last 7 days.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else {
-                        ForEach(cloudModels.prefix(12)) { row in
+                        ForEach(visibleModels) { row in
                             modelRow(row, isNonCloud: false)
+                        }
+
+                        if cloudModels.count > 10 && !showAllCloudModels {
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.18)) {
+                                    showAllCloudModels = true
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text("Show all \(cloudModels.count) models")
+                                        .font(.caption2.weight(.medium))
+                                    Image(systemName: "chevron.down")
+                                        .font(.system(size: 9, weight: .semibold))
+                                }
+                                .foregroundStyle(Theme.coolStart)
+                                .padding(.top, 2)
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
 
                     if !selfHostedToolModels.isEmpty {
-                        Divider().opacity(0.4)
+                        Divider().opacity(0.35)
                         Button {
-                            showSelfHostedToolRows.toggle()
+                            withAnimation(.easeInOut(duration: 0.18)) {
+                                showSelfHostedToolRows.toggle()
+                            }
                         } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: showSelfHostedToolRows ? "chevron.down" : "chevron.right")
@@ -170,7 +284,7 @@ struct CloudUsageSectionView: View {
                         .buttonStyle(.plain)
 
                         if showSelfHostedToolRows {
-                            ForEach(selfHostedToolModels.prefix(10)) { row in
+                            ForEach(selfHostedToolModels) { row in
                                 modelRow(row, isNonCloud: true)
                             }
                         }
@@ -180,34 +294,50 @@ struct CloudUsageSectionView: View {
         }
     }
 
+    private func resolvedProviderName(_ provider: CloudProviderSummary) -> String {
+        let trimmed = provider.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? Formatters.providerDisplayName(provider.id) : trimmed
+    }
+
     private func modelRow(_ row: CloudModelUsageSummary, isNonCloud: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 2.5) {
             HStack(spacing: 6) {
+                VendorBadgeView(providerID: row.provider, size: 16)
+
                 Text(row.model)
-                    .font(.caption.weight(.medium))
+                    .font(.caption.weight(.semibold))
                     .lineLimit(1)
+
                 Text(row.sourceTool)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, 4)
+                    .padding(.horizontal, 5)
                     .padding(.vertical, 1)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.06)))
+                    .background(
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .fill(Color.primary.opacity(0.06))
+                    )
+
                 if isNonCloud {
                     Text("Local/Fleet")
-                        .font(.caption2)
+                        .font(.caption2.weight(.medium))
                         .foregroundStyle(.orange)
                 }
+
                 Spacer()
+
                 if row.estimatedCostUSD24h > 0 {
                     Text(Formatters.currency(row.estimatedCostUSD24h))
-                        .font(.caption2.monospacedDigit().weight(.medium))
+                        .font(.caption2.monospacedDigit().weight(.semibold))
                 }
             }
 
             HStack(spacing: 8) {
-                Text("\(row.provider)")
+                Text(Formatters.providerDisplayName(row.provider))
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+
                 if row.requests24h > 0 {
                     Text("24h: \(row.requests24h) req")
                         .font(.caption2.monospacedDigit())
@@ -217,13 +347,16 @@ struct CloudUsageSectionView: View {
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
+
                 let tok24h = row.inputTokens24h + row.outputTokens24h
                 if tok24h > 0 {
                     Text("\(Formatters.tokens(tok24h)) tok")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
+
                 Spacer()
+
                 if let tps = row.avgTokensPerSec {
                     Text(String(format: "%.1f tok/s", tps))
                         .font(.caption2.monospacedDigit())
@@ -235,6 +368,7 @@ struct CloudUsageSectionView: View {
                         .foregroundStyle(.tertiary)
                 }
             }
+            .padding(.leading, 22)
         }
         .padding(.vertical, 2)
     }
@@ -248,6 +382,12 @@ struct CloudUsageSectionView: View {
                 .font(.caption.monospacedDigit().weight(.semibold))
                 .lineLimit(1)
         }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(Color.primary.opacity(0.035))
+        )
     }
 }

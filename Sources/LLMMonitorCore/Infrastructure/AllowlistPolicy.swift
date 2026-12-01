@@ -46,6 +46,7 @@ public enum AllowlistPolicy: Sendable {
     private static let defaultTelemetryRootTemplates: [String] = [
         "~/.omp/agent",
         "~/.claude/projects",
+        "~/.codex/sessions",
         "~/.hermes/state.db",
         "~/.local/share/opencode/opencode.db",
         "~/.local/state/ds-worker",

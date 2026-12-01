@@ -7,6 +7,7 @@ public struct CustomRemoteEndpoint: Codable, Sendable, Equatable, Identifiable {
         case openAICompatible
         case ollama
         case vllm
+        case prometheusGPU
         case hermesDashboard
         case healthJSON
     }

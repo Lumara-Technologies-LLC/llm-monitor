@@ -77,15 +77,40 @@ public struct TelemetrySnapshot: Codable, Sendable, Equatable {
         sources: []
     )
 
+    private static let optionalLocalRuntimeIDs: Set<String> = [
+        "ollama",
+        "mtplx-8000",
+        "mtplx-8002",
+        "lmstudio"
+    ]
+
+    private static func isOptionalLocalRuntime(_ source: SourceStatus) -> Bool {
+        guard source.scope == .local else { return false }
+        if optionalLocalRuntimeIDs.contains(source.id) {
+            return true
+        }
+        if source.id.hasPrefix("local-discovered-") {
+            return true
+        }
+        if source.id.hasPrefix("local-") && source.id != "local-gpu" && source.id != "local-runtimes" {
+            return true
+        }
+        return false
+    }
+
     public var overallHealth: SourceHealth {
         let configured = sources.filter { $0.health != .unconfigured }
         guard !configured.isEmpty else {
             return .unconfigured
         }
-        if configured.allSatisfy({ $0.health == .online }) {
+        let significant = configured.filter { source in
+            !(Self.isOptionalLocalRuntime(source) && source.health == .offline)
+        }
+        let evaluated = significant.isEmpty ? configured : significant
+        if evaluated.allSatisfy({ $0.health == .online }) {
             return .online
         }
-        if configured.allSatisfy({ $0.health == .offline }) {
+        if evaluated.allSatisfy({ $0.health == .offline }) {
             return .offline
         }
         return .degraded
