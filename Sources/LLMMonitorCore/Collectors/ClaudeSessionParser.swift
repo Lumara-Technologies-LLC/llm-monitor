@@ -1,0 +1,305 @@
+import Foundation
+
+public struct ClaudeAggregatedModelUsage: Sendable, Equatable {
+    public var model: String
+    public var requests24h: Int
+    public var requests7d: Int
+    public var inputTokens24h: Int64
+    public var outputTokens24h: Int64
+    public var cacheReadTokens24h: Int64
+
+    public init(
+        model: String,
+        requests24h: Int = 0,
+        requests7d: Int = 0,
+        inputTokens24h: Int64 = 0,
+        outputTokens24h: Int64 = 0,
+        cacheReadTokens24h: Int64 = 0
+    ) {
+        self.model = model
+        self.requests24h = requests24h
+        self.requests7d = requests7d
+        self.inputTokens24h = inputTokens24h
+        self.outputTokens24h = outputTokens24h
+        self.cacheReadTokens24h = cacheReadTokens24h
+    }
+}
+
+private struct ParsedClaudeTurn: Sendable {
+    var dedupeKey: String
+    var model: String
+    var timestamp: Date
+    var inputTokens: Int64
+    var outputTokens: Int64
+    var cacheCreationInputTokens: Int64
+    var cacheReadInputTokens: Int64
+}
+
+private struct CachedFileTurns: Sendable {
+    var mtime: Date?
+    var size: UInt64?
+    var entries: [ParsedClaudeTurn]
+}
+
+private struct RawClaudeLine: Decodable {
+    struct MessagePayload: Decodable {
+        struct UsagePayload: Decodable {
+            var input_tokens: Int64?
+            var output_tokens: Int64?
+            var cache_creation_input_tokens: Int64?
+            var cache_read_input_tokens: Int64?
+        }
+
+        var id: String?
+        var model: String?
+        var usage: UsagePayload?
+    }
+
+    var timestamp: String?
+    var requestId: String?
+    var uuid: String?
+    var isApiErrorMessage: Bool?
+    var message: MessagePayload?
+}
+
+public actor ClaudeSessionParser {
+    private static let maxRecentFiles = 200
+    private static let sevenDaysSeconds: TimeInterval = 7 * 24 * 60 * 60
+    private static let twentyFourHoursSeconds: TimeInterval = 24 * 60 * 60
+
+    private let fileSystem: any FileSystemReading
+    private let homeDirectory: String
+    private var fileCache: [String: CachedFileTurns] = [:]
+
+    public init(
+        fileSystem: any FileSystemReading = LocalFileSystemReader(),
+        homeDirectory: String = NSHomeDirectory()
+    ) {
+        self.fileSystem = fileSystem
+        self.homeDirectory = homeDirectory
+    }
+
+    public func parseUsage(now: Date = Date()) -> [ClaudeAggregatedModelUsage] {
+        let projectsDir = URL(fileURLWithPath: homeDirectory, isDirectory: true)
+            .appendingPathComponent(".claude/projects", isDirectory: true).path
+        let allowedRoots: [String]? = (homeDirectory == NSHomeDirectory()) ? nil : [homeDirectory]
+
+        let allFiles = fileSystem.listFiles(
+            inDirectory: projectsDir,
+            matchingExtension: "jsonl",
+            maxDepth: 4
+        )
+        guard !allFiles.isEmpty else {
+            fileCache.removeAll()
+            return []
+        }
+
+        let cutoff7d = now.addingTimeInterval(-Self.sevenDaysSeconds)
+        let cutoff24h = now.addingTimeInterval(-Self.twentyFourHoursSeconds)
+
+        struct FileCandidate {
+            var path: String
+            var mtime: Date?
+            var size: UInt64?
+        }
+
+        var candidates: [FileCandidate] = []
+        candidates.reserveCapacity(min(allFiles.count, Self.maxRecentFiles))
+
+        for path in allFiles {
+            guard AllowlistPolicy.isAllowedFilePath(path, allowedRoots: allowedRoots) else {
+                continue
+            }
+            let mtime = fileSystem.modificationDate(atPath: path)
+            if let mtime, mtime < cutoff7d {
+                continue
+            }
+            let size = fileSystem.fileSize(atPath: path)
+            candidates.append(FileCandidate(path: path, mtime: mtime, size: size))
+        }
+
+        candidates.sort { lhs, rhs in
+            let lDate = lhs.mtime ?? now
+            let rDate = rhs.mtime ?? now
+            if lDate != rDate {
+                return lDate > rDate
+            }
+            return lhs.path < rhs.path
+        }
+
+        if candidates.count > Self.maxRecentFiles {
+            candidates = Array(candidates.prefix(Self.maxRecentFiles))
+        }
+
+        let activePaths = Set(candidates.map(\.path))
+        fileCache = fileCache.filter { activePaths.contains($0.key) }
+
+        let fractionalFormatter = ISO8601DateFormatter()
+        fractionalFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+
+        let standardFormatter = ISO8601DateFormatter()
+        standardFormatter.formatOptions = [.withInternetDateTime]
+
+        var deduplicatedTurns: [String: ParsedClaudeTurn] = [:]
+
+        for candidate in candidates {
+            let turns: [ParsedClaudeTurn]
+            if let cached = fileCache[candidate.path],
+               let mtime = candidate.mtime,
+               let size = candidate.size,
+               cached.mtime == mtime,
+               cached.size == size {
+                turns = cached.entries
+            } else {
+                guard let data = try? fileSystem.readData(atPath: candidate.path, maxBytes: nil) else {
+                    continue
+                }
+                let parsed = parseFileData(
+                    data,
+                    filePath: candidate.path,
+                    fractionalFormatter: fractionalFormatter,
+                    standardFormatter: standardFormatter
+                )
+                turns = parsed
+                if candidate.mtime != nil || candidate.size != nil {
+                    fileCache[candidate.path] = CachedFileTurns(
+                        mtime: candidate.mtime,
+                        size: candidate.size,
+                        entries: parsed
+                    )
+                }
+            }
+
+            for turn in turns {
+                if let existing = deduplicatedTurns[turn.dedupeKey] {
+                    if turn.timestamp >= existing.timestamp {
+                        deduplicatedTurns[turn.dedupeKey] = turn
+                    }
+                } else {
+                    deduplicatedTurns[turn.dedupeKey] = turn
+                }
+            }
+        }
+
+        struct ModelAccumulator {
+            var requests24h: Int = 0
+            var requests7d: Int = 0
+            var inputTokens24h: Int64 = 0
+            var outputTokens24h: Int64 = 0
+            var cacheReadTokens24h: Int64 = 0
+        }
+
+        var byModel: [String: ModelAccumulator] = [:]
+        for turn in deduplicatedTurns.values {
+            guard turn.timestamp >= cutoff7d else {
+                continue
+            }
+            var acc = byModel[turn.model, default: ModelAccumulator()]
+            acc.requests7d += 1
+            if turn.timestamp >= cutoff24h {
+                acc.requests24h += 1
+                acc.inputTokens24h += turn.inputTokens + turn.cacheCreationInputTokens
+                acc.outputTokens24h += turn.outputTokens
+                acc.cacheReadTokens24h += turn.cacheReadInputTokens
+            }
+            byModel[turn.model] = acc
+        }
+
+        return byModel.keys.sorted().map { model in
+            let acc = byModel[model]!
+            return ClaudeAggregatedModelUsage(
+                model: model,
+                requests24h: acc.requests24h,
+                requests7d: acc.requests7d,
+                inputTokens24h: acc.inputTokens24h,
+                outputTokens24h: acc.outputTokens24h,
+                cacheReadTokens24h: acc.cacheReadTokens24h
+            )
+        }
+    }
+
+    private func parseFileData(
+        _ data: Data,
+        filePath: String,
+        fractionalFormatter: ISO8601DateFormatter,
+        standardFormatter: ISO8601DateFormatter
+    ) -> [ParsedClaudeTurn] {
+        guard !data.isEmpty else { return [] }
+
+        let decoder = JSONDecoder()
+        var byDedupeKey: [String: ParsedClaudeTurn] = [:]
+        var orderedKeys: [String] = []
+        var lineIndex = 0
+
+        var lineStart = data.startIndex
+        while lineStart < data.endIndex {
+            let lineEnd = data[lineStart...].firstIndex(of: 0x0A) ?? data.endIndex
+            var slice = data[lineStart..<lineEnd]
+            if slice.last == 0x0D {
+                slice = slice.dropLast()
+            }
+            lineStart = (lineEnd < data.endIndex) ? data.index(after: lineEnd) : data.endIndex
+            lineIndex += 1
+
+            guard !slice.isEmpty else { continue }
+            guard let row = try? decoder.decode(RawClaudeLine.self, from: Data(slice)) else {
+                continue
+            }
+            if row.isApiErrorMessage == true {
+                continue
+            }
+            guard let message = row.message,
+                  let model = message.model?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !model.isEmpty,
+                  model != "<synthetic>",
+                  let usage = message.usage,
+                  let timestampRaw = row.timestamp,
+                  let timestamp = parseISO8601(
+                    timestampRaw,
+                    fractionalFormatter: fractionalFormatter,
+                    standardFormatter: standardFormatter
+                  ) else {
+                continue
+            }
+
+            let dedupeKey: String
+            if let reqId = row.requestId?.trimmingCharacters(in: .whitespacesAndNewlines), !reqId.isEmpty {
+                dedupeKey = "req:\(reqId)"
+            } else if let msgId = message.id?.trimmingCharacters(in: .whitespacesAndNewlines), !msgId.isEmpty {
+                dedupeKey = "msg:\(msgId)"
+            } else if let uuid = row.uuid?.trimmingCharacters(in: .whitespacesAndNewlines), !uuid.isEmpty {
+                dedupeKey = "uuid:\(uuid)"
+            } else {
+                dedupeKey = "line:\(filePath):\(lineIndex)"
+            }
+
+            let turn = ParsedClaudeTurn(
+                dedupeKey: dedupeKey,
+                model: model,
+                timestamp: timestamp,
+                inputTokens: max(0, usage.input_tokens ?? 0),
+                outputTokens: max(0, usage.output_tokens ?? 0),
+                cacheCreationInputTokens: max(0, usage.cache_creation_input_tokens ?? 0),
+                cacheReadInputTokens: max(0, usage.cache_read_input_tokens ?? 0)
+            )
+
+            if byDedupeKey[dedupeKey] == nil {
+                orderedKeys.append(dedupeKey)
+            }
+            byDedupeKey[dedupeKey] = turn
+        }
+
+        return orderedKeys.compactMap { byDedupeKey[$0] }
+    }
+
+    private func parseISO8601(
+        _ raw: String,
+        fractionalFormatter: ISO8601DateFormatter,
+        standardFormatter: ISO8601DateFormatter
+    ) -> Date? {
+        if let date = fractionalFormatter.date(from: raw) {
+            return date
+        }
+        return standardFormatter.date(from: raw)
+    }
+}
