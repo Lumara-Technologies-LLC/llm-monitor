@@ -13,18 +13,36 @@ public final class MonitorViewModel {
 
     private let coordinator: MonitorCoordinator
     private let configStore: ConfigStore
+    private let probeService: EndpointProbeService
     private var pollingGeneration: UInt64 = 0
     private var configUpdateTask: Task<Void, Never>?
 
+    public var configFileURL: URL {
+        configStore.fileURL
+    }
+
     public init(
         coordinator: MonitorCoordinator = MonitorCoordinator.makeDefault(),
-        configStore: ConfigStore = ConfigStore()
+        configStore: ConfigStore = ConfigStore(),
+        probeService: EndpointProbeService = EndpointProbeService()
     ) {
         let loadedConfig = configStore.load()
         self.coordinator = coordinator
         self.configStore = configStore
+        self.probeService = probeService
         self.config = loadedConfig
         self.isFloatingWidgetVisible = loadedConfig.showFloatingWidgetOnLaunch
+    }
+
+    public func testEndpointConnection(
+        rawURL: String,
+        kind: CustomRemoteEndpoint.Kind
+    ) async -> EndpointProbeResult {
+        await probeService.probe(
+            rawURL: rawURL,
+            kind: kind,
+            timeout: max(2.0, config.requestTimeoutSeconds)
+        )
     }
 
     public func start() {

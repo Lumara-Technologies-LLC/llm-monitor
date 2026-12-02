@@ -132,17 +132,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
+        let styleMask: NSWindow.StyleMask
+        if #available(macOS 26.0, *) {
+            styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        } else {
+            styleMask = [.titled, .closable, .miniaturizable, .resizable]
+        }
+
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 660),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            contentRect: NSRect(x: 0, y: 0, width: 760, height: 600),
+            styleMask: styleMask,
             backing: .buffered,
             defer: false
         )
         window.title = "LLMMonitor Settings"
-        window.minSize = NSSize(width: 520, height: 560)
+        window.minSize = NSSize(width: 660, height: 520)
         window.isReleasedWhenClosed = false
         window.center()
-        window.contentViewController = NSHostingController(rootView: SettingsView(viewModel: viewModel))
+
+        let rootView = SettingsView(viewModel: viewModel)
+        if #available(macOS 26.0, *) {
+            window.titleVisibility = .hidden
+            window.titlebarAppearsTransparent = true
+            window.backgroundColor = .clear
+            window.isOpaque = false
+            window.isMovableByWindowBackground = true
+
+            let hostingView = NSHostingView(rootView: rootView)
+            hostingView.wantsLayer = true
+            hostingView.layer?.backgroundColor = NSColor.clear.cgColor
+
+            let glassView = NSGlassEffectView(frame: window.contentLayoutRect)
+            glassView.style = .regular
+            glassView.contentView = hostingView
+            window.contentView = glassView
+        } else {
+            window.contentViewController = NSHostingController(rootView: rootView)
+        }
         self.settingsWindow = window
 
         NSApp.activate()
