@@ -3,695 +3,151 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>LLMMonitor for macOS | Lumara Technologies</title>
-  <meta name="description" content="Open-source native macOS menu bar app and floating HUD for monitoring Apple Silicon GPUs, local and remote LLM servers, and cloud AI model limits.">
+  <title>LLMMonitor for macOS</title>
+  <meta name="description" content="A lightweight native macOS app for Apple Silicon GPUs, remote NVIDIA clusters, and cloud model limits.">
   <meta property="og:title" content="LLMMonitor for macOS">
-  <meta property="og:description" content="Calm, native Swift 6 menu bar app and floating HUD for Apple Silicon GPUs, multi-GPU remote fleets, and model quotas.">
+  <meta property="og:description" content="A lightweight native macOS app for Apple Silicon GPUs, remote NVIDIA clusters, and cloud model limits.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://llm-monitor.lumaratechnologies.com">
   <style>
-    :root {
-      --bg: #faf8f3;
-      --bg-tint: #f3efe6;
-      --surface: rgba(255, 254, 250, 0.86);
-      --surface-solid: #fffefb;
-      --border: #e5dfd2;
-      --border-strong: #d5cdc0;
-      --ink: #1e1c18;
-      --muted: #5d5950;
-      --subtle: #847e72;
-      --sage: #246b56;
-      --sage-soft: rgba(36, 107, 86, 0.09);
-      --slate: #3d5d84;
-      --sand: #d8cebd;
-      --shadow-sm: 0 1px 2px rgba(30, 28, 24, 0.04), 0 6px 18px rgba(30, 28, 24, 0.04);
-      --shadow-md: 0 4px 12px rgba(30, 28, 24, 0.05), 0 22px 48px rgba(30, 28, 24, 0.07);
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      --sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", Roboto, sans-serif;
-      --serif: "Iowan Old Style", "New York", Georgia, serif;
-    }
-
-    * { box-sizing: border-box; }
-
-    html {
-      scroll-behavior: smooth;
-    }
-
-    html, body {
-      margin: 0;
-      padding: 0;
-      background-color: var(--bg);
-      background-image:
-        radial-gradient(900px 520px at 12% 0%, rgba(216, 206, 189, 0.32), transparent 65%),
-        radial-gradient(760px 480px at 88% 8%, rgba(36, 107, 86, 0.07), transparent 62%),
-        radial-gradient(640px 440px at 50% 95%, rgba(61, 93, 132, 0.06), transparent 65%);
-      color: var(--ink);
-      font-family: var(--sans);
-      -webkit-font-smoothing: antialiased;
-      line-height: 1.6;
-      overflow-x: hidden;
-    }
-
-    /* Subtle paper grain overlay */
-    body::before {
-      content: "";
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      z-index: 1;
-      opacity: 0.03;
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-    }
-
-    #bg-canvas {
-      position: fixed;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      z-index: 0;
-      pointer-events: none;
-    }
-
-    a { color: var(--sage); text-decoration: none; }
-    a:hover { text-decoration: underline; }
-
-    .wrap {
-      position: relative;
-      z-index: 2;
-      max-width: 1060px;
-      margin: 0 auto;
-      padding: 26px 22px 72px;
-    }
-
-    header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      padding: 12px 18px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
-      box-shadow: var(--shadow-sm);
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 11px;
-      font-weight: 600;
-      font-size: 15px;
-      letter-spacing: -0.01em;
-      color: var(--ink);
-    }
-
-    .brand-mark {
-      width: 30px;
-      height: 30px;
-      border-radius: 8px;
-      background: var(--ink);
-      color: var(--bg);
-      display: grid;
-      place-items: center;
-      font-family: var(--mono);
-      font-size: 12px;
-      font-weight: 700;
-      letter-spacing: -0.02em;
-    }
-
-    nav {
-      display: flex;
-      align-items: center;
-      gap: 20px;
-      font-size: 14px;
-    }
-
-    nav a {
-      color: var(--muted);
-      font-weight: 500;
-    }
-
-    nav a:hover {
-      color: var(--ink);
-      text-decoration: none;
-    }
-
-    @media (max-width: 640px) {
-      nav { gap: 12px; font-size: 13px; }
-      nav a.hide-sm { display: none; }
-    }
-
-    /* Hero */
-    .hero {
-      display: grid;
-      grid-template-columns: 1.05fr 0.95fr;
-      gap: 40px;
-      align-items: center;
-      padding: 58px 0 44px;
-    }
-
-    @media (max-width: 860px) {
-      .hero {
-        grid-template-columns: 1fr;
-        padding-top: 34px;
-        gap: 28px;
-      }
-    }
-
-    .eyebrow {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 5px 12px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--surface);
-      font-size: 12px;
-      font-family: var(--mono);
-      color: var(--sage);
-      margin-bottom: 18px;
-    }
-
-    .dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: var(--sage);
-    }
-
-    h1 {
-      margin: 0 0 16px;
-      font-family: var(--serif);
-      font-weight: 600;
-      font-size: clamp(34px, 4.6vw, 50px);
-      line-height: 1.1;
-      letter-spacing: -0.025em;
-      color: var(--ink);
-    }
-
-    .lead {
-      margin: 0 0 26px;
-      color: var(--muted);
-      font-size: 17px;
-      max-width: 50ch;
-    }
-
-    .cta-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      margin-bottom: 16px;
-    }
-
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      padding: 11px 18px;
-      border-radius: 10px;
-      font-size: 14.5px;
-      font-weight: 600;
-      border: 1px solid transparent;
-      cursor: pointer;
-      transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease, background 0.14s ease;
-    }
-
-    .btn:hover {
-      text-decoration: none;
-      transform: translateY(-1px);
-    }
-
-    .btn-primary {
-      background: var(--ink);
-      color: var(--bg);
-      box-shadow: 0 8px 22px rgba(30, 28, 24, 0.14);
-    }
-
-    .btn-primary:hover {
-      background: #2f2c26;
-    }
-
-    .btn-secondary {
-      background: var(--surface-solid);
-      color: var(--ink);
-      border-color: var(--border-strong);
-      box-shadow: var(--shadow-sm);
-    }
-
-    .btn-secondary:hover {
-      border-color: var(--ink);
-    }
-
-    .meta-strip {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 14px;
-      font-size: 12.5px;
-      font-family: var(--mono);
-      color: var(--subtle);
-    }
-
-    /* Simple framed preview image */
-    .preview-frame {
-      background: var(--surface-solid);
-      border: 1px solid var(--border);
-      border-radius: 18px;
-      padding: 14px;
-      box-shadow: var(--shadow-md);
-    }
-
-    .preview-frame img {
-      display: block;
-      width: 100%;
-      height: auto;
-      border-radius: 12px;
-      background: var(--bg);
-      border: 1px solid rgba(229, 223, 210, 0.7);
-    }
-
-    .preview-caption {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-      padding: 10px 4px 2px;
-      font-size: 12px;
-      color: var(--subtle);
-      font-family: var(--mono);
-    }
-
-    /* Sections */
-    section {
-      margin-top: 56px;
-    }
-
-    .section-head {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: baseline;
-      gap: 10px;
-      margin-bottom: 18px;
-    }
-
-    h2 {
-      margin: 0;
-      font-family: var(--serif);
-      font-weight: 600;
-      font-size: 26px;
-      letter-spacing: -0.02em;
-      color: var(--ink);
-    }
-
-    .section-note {
-      font-size: 14px;
-      color: var(--subtle);
-    }
-
-    .grid-3 {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 16px;
-    }
-
-    .grid-2 {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 16px;
-    }
-
-    @media (max-width: 820px) {
-      .grid-3, .grid-2 { grid-template-columns: 1fr; }
-    }
-
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 20px;
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
-      box-shadow: var(--shadow-sm);
-    }
-
-    .card h3 {
-      margin: 0 0 8px;
-      font-size: 16px;
-      font-weight: 600;
-      letter-spacing: -0.01em;
-      color: var(--ink);
-    }
-
-    .card p {
-      margin: 0;
-      font-size: 14.5px;
-      color: var(--muted);
-    }
-
-    .step-num {
-      display: inline-grid;
-      place-items: center;
-      width: 26px;
-      height: 26px;
-      border-radius: 8px;
-      background: var(--bg-tint);
-      border: 1px solid var(--border);
-      font-family: var(--mono);
-      font-size: 12px;
-      font-weight: 600;
-      color: var(--sage);
-      margin-bottom: 12px;
-    }
-
-    .tag {
-      display: inline-block;
-      font-family: var(--mono);
-      font-size: 11px;
-      font-weight: 600;
-      color: var(--sage);
-      background: var(--sage-soft);
-      border-radius: 6px;
-      padding: 2px 8px;
-      margin-bottom: 10px;
-    }
-
-    .tag.slate {
-      color: var(--slate);
-      background: rgba(61, 93, 132, 0.09);
-    }
-
-    /* Integrations strip */
-    .pill-wall {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-top: 4px;
-    }
-
-    .pill {
-      padding: 6px 12px;
-      border-radius: 999px;
-      background: var(--surface-solid);
-      border: 1px solid var(--border);
-      font-size: 13px;
-      color: var(--muted);
-      font-weight: 500;
-    }
-
-    /* Code blocks */
-    .code-box {
-      position: relative;
-      background: var(--bg-tint);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 12px 14px;
-      font-family: var(--mono);
-      font-size: 12.5px;
-      color: var(--ink);
-      overflow-x: auto;
-      margin-top: 12px;
-    }
-
-    .code-box pre {
-      margin: 0;
-      white-space: pre;
-    }
-
-    .copy-btn {
-      position: absolute;
-      top: 8px;
-      right: 8px;
-      background: var(--surface-solid);
-      color: var(--muted);
-      border: 1px solid var(--border-strong);
-      border-radius: 6px;
-      padding: 3px 9px;
-      font-family: var(--mono);
-      font-size: 11px;
-      cursor: pointer;
-    }
-
-    .copy-btn:hover {
-      color: var(--ink);
-      border-color: var(--ink);
-    }
-
-    /* FAQ */
-    .faq-list {
-      display: grid;
-      gap: 10px;
-    }
-
-    details.faq-item {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 14px 18px;
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
-    }
-
-    details.faq-item summary {
-      cursor: pointer;
-      font-weight: 600;
-      font-size: 15px;
-      color: var(--ink);
-      list-style: none;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-    }
-
-    details.faq-item summary::-webkit-details-marker {
-      display: none;
-    }
-
-    details.faq-item summary::after {
-      content: "+";
-      font-family: var(--mono);
-      color: var(--subtle);
-      font-size: 16px;
-      line-height: 1;
-    }
-
-    details.faq-item[open] summary::after {
-      content: "-";
-    }
-
-    details.faq-item p {
-      margin: 10px 0 2px;
-      font-size: 14px;
-      color: var(--muted);
-    }
-
-    /* Checksums */
-    .checksum-table {
-      width: 100%;
-      border-collapse: collapse;
-      margin-top: 10px;
-      font-family: var(--mono);
-      font-size: 12px;
-    }
-
-    .checksum-table th, .checksum-table td {
-      text-align: left;
-      padding: 10px 12px;
-      border-bottom: 1px solid var(--border);
-    }
-
-    .checksum-table th {
-      color: var(--subtle);
-      font-weight: 600;
-    }
-
-    .checksum-table td.hash {
-      color: var(--muted);
-      word-break: break-all;
-    }
-
-    .checksum-table tr:last-child td {
-      border-bottom: none;
-    }
-
-    footer {
-      margin-top: 64px;
-      padding-top: 22px;
-      border-top: 1px solid var(--border);
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      gap: 12px;
-      font-size: 13px;
-      color: var(--subtle);
-    }
+:root{--bg:#f7f6f2;--surface:#ffffff;--surface-soft:#f1efea;--ink:#1d1d1f;--secondary:#6e6e73;--caption:#86868b;--blue:#0071e3;--blue-hover:#0077ed;--border:rgba(0,0,0,0.08);--border-subtle:rgba(0,0,0,0.06);--shadow-card:0 2px 12px rgba(0,0,0,0.03),0 12px 32px rgba(0,0,0,0.04);--shadow-stage:0 24px 64px rgba(0,0,0,0.09),0 2px 8px rgba(0,0,0,0.04);--shadow-popover:0 20px 50px rgba(0,0,0,0.16),0 0 0 0.5px rgba(0,0,0,0.1);--sans:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Helvetica Neue",sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,monospace}*{box-sizing:border-box}html{scroll-behavior:smooth}html,body{margin:0;padding:0;background-color:var(--bg);color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;line-height:1.5;overflow-x:hidden}a{color:var(--blue);text-decoration:none}a:hover{text-decoration:underline}.shader-wrap{position:absolute;top:0;left:0;right:0;height:680px;pointer-events:none;z-index:0;overflow:hidden;-webkit-mask-image:linear-gradient(to bottom,rgba(0,0,0,0.9) 0%,rgba(0,0,0,0.7) 68%,transparent 100%);mask-image:linear-gradient(to bottom,rgba(0,0,0,0.9) 0%,rgba(0,0,0,0.7) 68%,transparent 100%)}#hero-shader{display:block;width:100%;height:100%}header{position:sticky;top:0;z-index:20;height:48px;background:rgba(247,246,242,0.82);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid var(--border)}.nav-inner{max-width:980px;height:100%;margin:0 auto;padding:0 22px;display:flex;align-items:center;justify-content:space-between;gap:16px}.wordmark{font-size:16px;font-weight:600;letter-spacing:-0.02em;color:var(--ink)}.wordmark:hover{text-decoration:none}nav{display:flex;align-items:center;gap:22px;font-size:12.5px}nav a.nav-link{color:var(--ink);opacity:0.82;font-weight:400;transition:opacity 0.15s ease}nav a.nav-link:hover{opacity:1;text-decoration:none}.nav-pill{display:inline-flex;align-items:center;justify-content:center;background:var(--blue);color:#ffffff;font-size:12px;font-weight:500;padding:5px 13px;border-radius:980px;transition:background 0.15s ease}.nav-pill:hover{background:var(--blue-hover);text-decoration:none}@media (max-width:560px){nav{gap:14px}nav a.hide-xs{display:none}}main{position:relative;z-index:1}.container{max-width:980px;margin:0 auto;padding:0 22px}.hero{text-align:center;padding:76px 0 42px}h1{margin:0 auto 18px;max-width:720px;font-size:clamp(38px,5.8vw,60px);font-weight:600;letter-spacing:-0.03em;line-height:1.07;color:var(--ink)}.subtitle{margin:0 auto 28px;max-width:580px;font-size:20px;font-weight:400;line-height:1.42;letter-spacing:-0.012em;color:var(--secondary)}@media (max-width:640px){.hero{padding:52px 0 32px}.subtitle{font-size:17px}}.hero-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:18px;margin-bottom:16px}.btn-download{display:inline-flex;align-items:center;justify-content:center;background:var(--blue);color:#ffffff;font-size:16px;font-weight:500;letter-spacing:-0.01em;padding:12px 24px;border-radius:980px;transition:background 0.15s ease,transform 0.15s ease}.btn-download:hover{background:var(--blue-hover);text-decoration:none;transform:translateY(-1px)}.hero-link{font-size:16px;font-weight:400;color:var(--blue);letter-spacing:-0.01em}.hero-meta{margin:0;font-size:13px;color:var(--caption);letter-spacing:-0.005em}.stage{max-width:820px;margin:42px auto 0}.mac-slice{position:relative;border-radius:20px;overflow:hidden;background:linear-gradient(145deg,#ede9df 0%,#e5e0d4 48%,#d9d5cb 100%);border:1px solid rgba(0,0,0,0.08);box-shadow:var(--shadow-stage);padding-bottom:34px}.mac-menubar{height:30px;padding:0 14px;background:rgba(255,255,255,0.72);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-bottom:1px solid rgba(0,0,0,0.07);display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--ink);user-select:none}.mb-left{display:flex;align-items:center;gap:14px;font-weight:500}.mb-apple{width:11px;height:11px;border-radius:3px;background:var(--ink);opacity:0.85}.mb-muted{font-weight:400;color:var(--secondary)}.mb-right{display:flex;align-items:center;gap:12px;font-variant-numeric:tabular-nums}.mb-status-pill{display:inline-flex;align-items:center;gap:6px;padding:2px 9px;border-radius:5px;background:rgba(0,113,227,0.12);color:#0058b0;font-weight:600;font-size:11.5px}.mb-status-dot{width:6px;height:6px;border-radius:50%;background:#28a745}.popover-anchor{display:flex;justify-content:center;padding:22px 18px 0}.popover-card{width:100%;max-width:440px;background:rgba(255,255,255,0.92);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);border-radius:14px;box-shadow:var(--shadow-popover);padding:16px;text-align:left}.pop-head{display:flex;align-items:center;justify-content:space-between;padding-bottom:12px;border-bottom:1px solid rgba(0,0,0,0.06);margin-bottom:12px}.pop-title{font-size:13.5px;font-weight:600;letter-spacing:-0.01em;color:var(--ink)}.pop-state{font-size:11.5px;color:var(--caption);font-weight:500}.pop-rows{display:grid;gap:10px}.pop-row{background:var(--surface-soft);border-radius:10px;padding:11px 13px}.pop-row-top{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:6px}.pop-label{font-size:12px;font-weight:600;color:var(--ink)}.pop-val{font-size:12px;color:var(--secondary);font-variant-numeric:tabular-nums}.bar-track{height:5px;border-radius:999px;background:rgba(0,0,0,0.08);overflow:hidden}.bar-fill{height:100%;border-radius:999px;background:var(--blue)}.bar-fill.green{background:#2f855a}.bar-fill.slate{background:#4b5563}.quota-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:2px}.quota-item-top{display:flex;justify-content:space-between;font-size:11.5px;color:var(--secondary);margin-bottom:5px;font-variant-numeric:tabular-nums}.quota-item-top strong{color:var(--ink);font-weight:600}section{padding-top:72px}.section-title{margin:0 0 24px;font-size:28px;font-weight:600;letter-spacing:-0.025em;color:var(--ink);text-align:center}.grid-3{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}.grid-2{display:grid;grid-template-columns:repeat(2,1fr);gap:18px}@media (max-width:780px){.grid-3,.grid-2{grid-template-columns:1fr}section{padding-top:54px}.section-title{font-size:24px}}.card{background:var(--surface);border:1px solid var(--border-subtle);border-radius:18px;padding:26px;box-shadow:var(--shadow-card)}.card h3{margin:0 0 8px;font-size:18px;font-weight:600;letter-spacing:-0.015em;color:var(--ink)}.card p{margin:0;font-size:15px;line-height:1.52;color:var(--secondary)}.code-wrap{position:relative;margin-top:16px;background:var(--surface-soft);border:1px solid var(--border-subtle);border-radius:12px;padding:14px 56px 14px 14px;overflow-x:auto}.code-wrap pre{margin:0;font-family:var(--mono);font-size:12px;line-height:1.6;color:var(--ink);white-space:pre}.copy-btn{position:absolute;top:10px;right:10px;background:var(--surface);color:var(--secondary);border:1px solid var(--border);border-radius:8px;padding:4px 10px;font-family:var(--sans);font-size:11.5px;font-weight:500;cursor:pointer;transition:color 0.15s ease,border-color 0.15s ease}.copy-btn:hover{color:var(--ink);border-color:rgba(0,0,0,0.22)}.verify-wrap{padding-top:44px;text-align:center}details.checksums{display:inline-block;width:100%;max-width:720px;text-align:left;background:var(--surface);border:1px solid var(--border-subtle);border-radius:14px;padding:14px 18px}details.checksums summary{cursor:pointer;font-size:13.5px;font-weight:500;color:var(--secondary);list-style:none;display:flex;align-items:center;justify-content:space-between}details.checksums summary::-webkit-details-marker{display:none}details.checksums summary::after{content:"Show";font-size:12.5px;color:var(--blue)}details.checksums[open] summary::after{content:"Hide"}.hash-list{margin:14px 0 2px;padding:12px 0 0;border-top:1px solid var(--border-subtle);display:grid;gap:10px;font-size:12px}.hash-item{display:flex;flex-direction:column;gap:2px}.hash-name{font-weight:600;color:var(--ink)}.hash-val{font-family:var(--mono);color:var(--secondary);word-break:break-all}footer{max-width:980px;margin:68px auto 0;padding:22px 22px 44px;border-top:1px solid var(--border);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;font-size:12.5px;color:var(--caption)}footer a{color:var(--secondary)}footer a:hover{color:var(--ink)}.footer-links{display:flex;gap:16px}
   </style>
 </head>
 <body>
-  <canvas id="bg-canvas" aria-hidden="true"></canvas>
+  <div class="shader-wrap" aria-hidden="true">
+    <canvas id="hero-shader"></canvas>
+  </div>
 
-  <div class="wrap">
-    <header>
-      <div class="brand">
-        <span class="brand-mark">LM</span>
-        <span>LLMMonitor</span>
-      </div>
+  <header>
+    <div class="nav-inner">
+      <a class="wordmark" href="#">LLMMonitor</a>
       <nav>
-        <a href="#how-it-works" class="hide-sm">How it works</a>
-        <a href="#features">Features</a>
-        <a href="#install">Install</a>
-        <a href="#faq" class="hide-sm">FAQ</a>
-        <a href="https://github.com/Lumara-Technologies-LLC/llm-monitor" target="_blank" rel="noopener">GitHub</a>
+        <a class="nav-link hide-xs" href="#overview">Overview</a>
+        <a class="nav-link" href="#install">Install</a>
+        <a class="nav-link" href="https://github.com/Lumara-Technologies-LLC/llm-monitor" target="_blank" rel="noopener">GitHub</a>
+        <a class="nav-pill" href="https://github.com/Lumara-Technologies-LLC/llm-monitor/releases/download/v1.0.0/LLMMonitor-v1.0.0-macos-arm64.dmg">Download</a>
       </nav>
-    </header>
+    </div>
+  </header>
 
-    <main>
-      <div class="hero">
-        <div>
-          <div class="eyebrow"><span class="dot"></span> v1.0.0 &middot; MIT Open Source &middot; macOS 14+</div>
-          <h1>A quiet macOS companion for your GPUs and LLMs.</h1>
-          <p class="lead">
-            See Apple Silicon GPU pressure, remote multi-GPU clusters, open AI apps, and cloud model quotas from a native menu bar popover or translucent floating HUD. Written in Swift 6 with zero external packages.
-          </p>
-          <div class="cta-row">
-            <a class="btn btn-primary" href="https://github.com/Lumara-Technologies-LLC/llm-monitor/releases/download/v1.0.0/LLMMonitor-v1.0.0-macos-arm64.dmg">
-              Download DMG (1.7 MB)
-            </a>
-            <a class="btn btn-secondary" href="https://github.com/Lumara-Technologies-LLC/llm-monitor/releases/download/v1.0.0/LLMMonitor-v1.0.0-macos-arm64.zip">
-              ZIP (1.2 MB)
-            </a>
-            <a class="btn btn-secondary" href="https://github.com/Lumara-Technologies-LLC/llm-monitor" target="_blank" rel="noopener">
-              GitHub Repo
-            </a>
-          </div>
-          <div class="meta-strip">
-            <span>Apple Silicon (arm64)</span>
-            <span>No sudo required</span>
-            <span>Zero API key reads</span>
-            <span>~1.7 MB native binary</span>
-          </div>
+  <main>
+    <div class="container">
+      <section class="hero" aria-label="Introduction">
+        <h1>Your GPUs and LLMs. Right in the menu bar.</h1>
+        <p class="subtitle">
+          A lightweight native macOS app for Apple Silicon GPUs, remote NVIDIA clusters, and cloud model limits.
+        </p>
+        <div class="hero-actions">
+          <a class="btn-download" href="https://github.com/Lumara-Technologies-LLC/llm-monitor/releases/download/v1.0.0/LLMMonitor-v1.0.0-macos-arm64.dmg">
+            Download for macOS
+          </a>
+          <a class="hero-link" href="https://github.com/Lumara-Technologies-LLC/llm-monitor/releases/download/v1.0.0/LLMMonitor-v1.0.0-macos-arm64.zip">
+            Download ZIP &rsaquo;
+          </a>
+          <a class="hero-link" href="https://github.com/Lumara-Technologies-LLC/llm-monitor" target="_blank" rel="noopener">
+            GitHub &rsaquo;
+          </a>
         </div>
+        <p class="hero-meta">v1.0.0 &middot; macOS 14+ &middot; Apple Silicon &middot; 1.7 MB &middot; MIT Open Source</p>
 
-        <div class="preview-frame">
-          <img src="/hero-preview.jpg" alt="Minimal editorial illustration of the LLMMonitor macOS menu bar indicator and floating GPU and LLM summary widget" width="1200" height="900">
-          <div class="preview-caption">
-            <span>Menu bar + Floating HUD + Pop-out Window</span>
-            <span>SwiftUI &middot; AppKit &middot; IOKit</span>
-          </div>
-        </div>
-      </div>
+        <div class="stage">
+          <div class="mac-slice" aria-label="LLMMonitor macOS menu bar and popover preview">
+            <div class="mac-menubar">
+              <div class="mb-left">
+                <span class="mb-apple"></span>
+                <span>Finder</span>
+                <span class="mb-muted">Terminal</span>
+              </div>
+              <div class="mb-right">
+                <span class="mb-status-pill"><span class="mb-status-dot"></span> GPU 38%</span>
+                <span class="mb-muted">Tue 6:08 PM</span>
+              </div>
+            </div>
 
-      <section id="how-it-works">
-        <div class="section-head">
-          <h2>How it works</h2>
-          <span class="section-note">Zero-config locally, opt-in for remote servers</span>
-        </div>
-        <div class="grid-3">
-          <div class="card">
-            <div class="step-num">01</div>
-            <h3>Reads your Mac directly</h3>
-            <p>Polls Apple Silicon GPU utilization, unified memory pressure, and thermal state via IOKit without root privileges, and groups your open AI apps and local runtimes cleanly.</p>
-          </div>
-          <div class="card">
-            <div class="step-num">02</div>
-            <h3>Connects to your GPU nodes</h3>
-            <p>Point Settings at a Fleet Dashboard, Prometheus/DCGM GPU exporter, vLLM, Ollama, or TabbyAPI server over LAN or Tailscale to watch every card's VRAM, wattage, temperature, and KV cache.</p>
-          </div>
-          <div class="card">
-            <div class="step-num">03</div>
-            <h3>Surfaces every model limit</h3>
-            <p>Aggregates local read-only usage and quota windows from Claude Code, Codex CLI, OpenCode, OMP, Antigravity, xAI/Grok, Cursor, and DeepSeek without touching credentials.</p>
+            <div class="popover-anchor">
+              <div class="popover-card">
+                <div class="pop-head">
+                  <span class="pop-title">LLMMonitor</span>
+                  <span class="pop-state">Live &middot; 10s</span>
+                </div>
+                <div class="pop-rows">
+                  <div class="pop-row">
+                    <div class="pop-row-top">
+                      <span class="pop-label">Apple Silicon GPU</span>
+                      <span class="pop-val">38% &middot; Normal</span>
+                    </div>
+                    <div class="bar-track">
+                      <div class="bar-fill green" style="width: 38%;"></div>
+                    </div>
+                  </div>
+
+                  <div class="pop-row">
+                    <div class="pop-row-top">
+                      <span class="pop-label">Remote Cluster</span>
+                      <span class="pop-val">4x RTX 3090 &middot; 64 / 96 GB VRAM &middot; 54&deg;C</span>
+                    </div>
+                    <div class="bar-track">
+                      <div class="bar-fill" style="width: 67%;"></div>
+                    </div>
+                  </div>
+
+                  <div class="pop-row">
+                    <div class="pop-row-top">
+                      <span class="pop-label">Cloud Limits</span>
+                      <span class="pop-val">Remaining window</span>
+                    </div>
+                    <div class="quota-pair">
+                      <div>
+                        <div class="quota-item-top"><strong>Claude</strong><span>84% left</span></div>
+                        <div class="bar-track"><div class="bar-fill green" style="width: 84%;"></div></div>
+                      </div>
+                      <div>
+                        <div class="quota-item-top"><strong>Codex</strong><span>92% left</span></div>
+                        <div class="bar-track"><div class="bar-fill slate" style="width: 92%;"></div></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </section>
 
-      <section id="features">
-        <div class="section-head">
-          <h2>Built for calm daily monitoring</h2>
-          <span class="section-note">Everything important, nothing noisy</span>
-        </div>
+      <section id="overview">
+        <h2 class="section-title">Everything in one quiet glance.</h2>
         <div class="grid-3">
           <div class="card">
-            <span class="tag">LOCAL</span>
-            <h3>Apple Silicon &amp; Runtimes</h3>
-            <p>Live IOKit GPU ring gauge, 30-sample utilization sparkline, memory pressure and thermal pills, plus automatic detection of Ollama, LM Studio, MTPLX, and loopback servers.</p>
+            <h3>Apple Silicon</h3>
+            <p>Native IOKit GPU utilization, unified memory pressure, thermal state, and local runtimes like Ollama and LM Studio. No sudo required.</p>
           </div>
           <div class="card">
-            <span class="tag slate">REMOTE FLEET</span>
-            <h3>Per-Card GPU Tiles</h3>
-            <p>Expanded 2-column GPU cards for every remote NVIDIA GPU (VRAM, temperature, power draw, SM clock, bound services) via Fleet Dashboard or direct DCGM / nvidia_smi Prometheus exporters.</p>
+            <h3>Remote GPU clusters</h3>
+            <p>Monitor VRAM, temperature, power draw, and KV cache over LAN or Tailscale via Fleet Dashboard, vLLM, TabbyAPI, or DCGM/Prometheus.</p>
           </div>
           <div class="card">
-            <span class="tag">QUOTAS &amp; LIMITS</span>
-            <h3>Unified Cloud Limits</h3>
-            <p>Merges 5-hour, 7-day, and monthly rate-limit bars alongside remaining percentages, reset countdowns, and 24h/7d token and cost summaries across all your coding tools.</p>
-          </div>
-          <div class="card">
-            <span class="tag slate">WORKSPACE</span>
-            <h3>Open AI Apps Strip</h3>
-            <p>Shows which AI apps and agents are currently open on your Mac (Cursor, Codex, Claude, Hermes, OMP, OpenCode, Antigravity) while collapsing noisy helper subprocesses.</p>
-          </div>
-          <div class="card">
-            <span class="tag">SECURITY</span>
-            <h3>Fail-Closed &amp; Secret-Free</h3>
-            <p>Queries only loopback, well-known API reachability endpoints, and hosts you explicitly configure. Blocks cloud metadata SSRF addresses and explicitly refuses to read .env, auth.json, or key files.</p>
-          </div>
-          <div class="card">
-            <span class="tag slate">CRAFT</span>
-            <h3>Menu Bar, HUD &amp; Pop-Out</h3>
-            <p>Stay minimal with a 3-row compact HUD, glance at the expanded GPU micro-grid, or pop the dashboard out into a resizable macOS window on a second display.</p>
-          </div>
-        </div>
-      </section>
-
-      <section aria-label="Supported tools and servers">
-        <div class="card">
-          <div class="section-head" style="margin-bottom: 12px;">
-            <h2 style="font-size: 20px;">Works with your stack</h2>
-            <span class="section-note">Local runtimes, GPU clusters, and CLI harnesses</span>
-          </div>
-          <div class="pill-wall">
-            <span class="pill">Apple Silicon IOKit</span>
-            <span class="pill">Ollama</span>
-            <span class="pill">vLLM + Prometheus /metrics</span>
-            <span class="pill">TabbyAPI / ExLlama</span>
-            <span class="pill">DCGM GPU Exporter</span>
-            <span class="pill">LM Studio</span>
-            <span class="pill">MTPLX</span>
-            <span class="pill">Claude Code</span>
-            <span class="pill">Codex CLI</span>
-            <span class="pill">OpenCode</span>
-            <span class="pill">OMP</span>
-            <span class="pill">Hermes</span>
-            <span class="pill">Cursor</span>
-            <span class="pill">xAI / Grok</span>
-            <span class="pill">DeepSeek</span>
+            <h3>Cloud model limits</h3>
+            <p>Track 5-hour, 7-day, and monthly quotas across Claude Code, Codex, OpenCode, OMP, Cursor, and DeepSeek without reading API keys.</p>
           </div>
         </div>
       </section>
 
       <section id="install">
-        <div class="section-head">
-          <h2>Install &amp; Quick Start</h2>
-          <span class="section-note">Ready in under a minute</span>
-        </div>
+        <h2 class="section-title">Install in seconds.</h2>
         <div class="grid-2">
           <div class="card">
-            <h3>1. Install the prebuilt app</h3>
-            <p>Open the DMG and drag <strong>LLMMonitor.app</strong> into <code>/Applications</code>. Because v1.0.0 is ad-hoc signed rather than Apple Developer notarized, clear quarantine once before first launch:</p>
-            <div class="code-box">
+            <h3>Prebuilt app</h3>
+            <p>Drag <strong>LLMMonitor.app</strong> into <code>/Applications</code>. Because v1.0.0 is ad-hoc signed, clear macOS quarantine once before opening:</p>
+            <div class="code-wrap">
               <button class="copy-btn" data-copy="xattr -cr /Applications/LLMMonitor.app&#10;open /Applications/LLMMonitor.app">Copy</button>
               <pre>xattr -cr /Applications/LLMMonitor.app
 open /Applications/LLMMonitor.app</pre>
             </div>
           </div>
           <div class="card">
-            <h3>2. Or build from source</h3>
-            <p>Requires macOS 14+ on Apple Silicon and Swift 6 (Xcode command line tools). No third-party SwiftPM dependencies.</p>
-            <div class="code-box">
+            <h3>Build from source</h3>
+            <p>Requires macOS 14+ on Apple Silicon and Swift 6. Zero third-party SwiftPM packages.</p>
+            <div class="code-wrap">
               <button class="copy-btn" data-copy="git clone https://github.com/Lumara-Technologies-LLC/llm-monitor.git&#10;cd llm-monitor&#10;swift test &amp;&amp; bash scripts/build_app.sh&#10;open build/LLMMonitor.app">Copy</button>
               <pre>git clone https://github.com/Lumara-Technologies-LLC/llm-monitor.git
 cd llm-monitor
@@ -700,73 +156,34 @@ open build/LLMMonitor.app</pre>
             </div>
           </div>
         </div>
-      </section>
 
-      <section id="faq">
-        <div class="section-head">
-          <h2>Common questions</h2>
-          <span class="section-note">Privacy, signing, and remote setups</span>
-        </div>
-        <div class="faq-list">
-          <details class="faq-item">
-            <summary>Does LLMMonitor read my API keys or send telemetry anywhere?</summary>
-            <p>No. The allowlist explicitly blocks credential and secret files (.env, auth.json, .credentials.json, *.key, *.pem), and the app sends zero analytics or external telemetry. Passive reachability probes can also be toggled off in Settings.</p>
-          </details>
-          <details class="faq-item">
-            <summary>How do I monitor remote GPUs over Tailscale or LAN?</summary>
-            <p>Open Settings from the menu bar right-click menu and add your Fleet Dashboard URL, Prometheus/DCGM GPU exporter (e.g. http://100.x.x.x:9400/metrics), vLLM, Ollama, or LLM Gateway endpoint. Settings are saved locally to ~/Library/Application Support/LLMMonitor/config.json.</p>
-          </details>
-          <details class="faq-item">
-            <summary>Why does macOS ask about quarantine on first launch?</summary>
-            <p>v1.0.0 is open-source and ad-hoc signed rather than notarized with a paid Apple Developer ID. Running xattr -cr /Applications/LLMMonitor.app removes the browser download quarantine flag, or you can inspect and compile the Swift source directly.</p>
-          </details>
-          <details class="faq-item">
-            <summary>How much CPU and RAM does it use?</summary>
-            <p>LLMMonitor is a pure native SwiftUI + AppKit binary (~1.7 MB DMG) with no Electron runtime. It polls on a configurable interval (default 10s) and stays idle between refreshes.</p>
+        <div class="verify-wrap">
+          <details class="checksums">
+            <summary>Release checksums (v1.0.0)</summary>
+            <div class="hash-list">
+              <div class="hash-item">
+                <span class="hash-name">LLMMonitor-v1.0.0-macos-arm64.dmg (1.7 MB)</span>
+                <span class="hash-val">8df551d05fcfdf16b55c6d958d34cec450769a4f9a9337a467ae75b38c2f598a</span>
+              </div>
+              <div class="hash-item">
+                <span class="hash-name">LLMMonitor-v1.0.0-macos-arm64.zip (1.2 MB)</span>
+                <span class="hash-val">2f5f8e616ec5f629652ebdfda971862e76731b3c2028b176e739eb27f8fff54e</span>
+              </div>
+            </div>
           </details>
         </div>
       </section>
+    </div>
+  </main>
 
-      <section id="checksums">
-        <div class="section-head">
-          <h2>Release verification (v1.0.0)</h2>
-          <span class="section-note">Verify with shasum -a 256</span>
-        </div>
-        <div class="card">
-          <table class="checksum-table">
-            <thead>
-              <tr>
-                <th>Artifact</th>
-                <th>Size</th>
-                <th>SHA-256</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><a href="https://github.com/Lumara-Technologies-LLC/llm-monitor/releases/download/v1.0.0/LLMMonitor-v1.0.0-macos-arm64.dmg">LLMMonitor-v1.0.0-macos-arm64.dmg</a></td>
-                <td>1.7 MB</td>
-                <td class="hash">8df551d05fcfdf16b55c6d958d34cec450769a4f9a9337a467ae75b38c2f598a</td>
-              </tr>
-              <tr>
-                <td><a href="https://github.com/Lumara-Technologies-LLC/llm-monitor/releases/download/v1.0.0/LLMMonitor-v1.0.0-macos-arm64.zip">LLMMonitor-v1.0.0-macos-arm64.zip</a></td>
-                <td>1.2 MB</td>
-                <td class="hash">2f5f8e616ec5f629652ebdfda971862e76731b3c2028b176e739eb27f8fff54e</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
-    </main>
-
-    <footer>
-      <span>Released under the MIT License by <a href="https://lumaratechnologies.com" target="_blank" rel="noopener">Lumara Technologies LLC</a>.</span>
-      <span>
-        <a href="https://github.com/Lumara-Technologies-LLC/llm-monitor" target="_blank" rel="noopener">Source</a> &middot;
-        <a href="https://github.com/Lumara-Technologies-LLC/llm-monitor/releases" target="_blank" rel="noopener">Releases</a> &middot;
-        <a href="https://github.com/Lumara-Technologies-LLC/llm-monitor/issues" target="_blank" rel="noopener">Issues</a>
-      </span>
-    </footer>
-  </div>
+  <footer>
+    <span>Lumara Technologies LLC &middot; MIT License</span>
+    <div class="footer-links">
+      <a href="https://github.com/Lumara-Technologies-LLC/llm-monitor" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/Lumara-Technologies-LLC/llm-monitor/releases" target="_blank" rel="noopener">Releases</a>
+      <a href="https://github.com/Lumara-Technologies-LLC/llm-monitor/issues" target="_blank" rel="noopener">Issues</a>
+    </div>
+  </footer>
 
   <script>
     document.querySelectorAll('.copy-btn').forEach((btn) => {
@@ -785,147 +202,91 @@ open build/LLMMonitor.app</pre>
   <script type="module">
     import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
 
-    const canvas = document.getElementById('bg-canvas');
+    const canvas = document.getElementById('hero-shader');
     if (canvas) {
       try {
         const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' });
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-        renderer.setSize(window.innerWidth, window.innerHeight);
+        const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: false, powerPreference: 'low-power' });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+
+        const host = canvas.parentElement;
+        const resize = () => {
+          const w = host ? host.clientWidth : window.innerWidth;
+          const h = host ? host.clientHeight : 680;
+          renderer.setSize(w, h, false);
+          uniforms.uResolution.value.set(w, h);
+        };
 
         const scene = new THREE.Scene();
-        const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
-        camera.position.set(0, 0, 14);
+        const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
-        const ambient = new THREE.AmbientLight(0xfffaf0, 1.45);
-        scene.add(ambient);
+        const uniforms = {
+          uTime: { value: 0 },
+          uPointer: { value: new THREE.Vector2(0.5, 0.5) },
+          uResolution: { value: new THREE.Vector2(window.innerWidth, 680) }
+        };
 
-        const keyLight = new THREE.DirectionalLight(0xffffff, 1.15);
-        keyLight.position.set(8, 10, 10);
-        scene.add(keyLight);
-
-        const fillLight = new THREE.DirectionalLight(0xd9e8e1, 0.75);
-        fillLight.position.set(-8, -4, 6);
-        scene.add(fillLight);
-
-        const group = new THREE.Group();
-        scene.add(group);
-
-        // Soft matte ceramic + fine wireframe sculptural GPU/compute forms placed along calm outer margins
-        const sageMat = new THREE.MeshStandardMaterial({
-          color: 0x3b856e,
-          roughness: 0.55,
-          metalness: 0.06,
-          transparent: true,
-          opacity: 0.22
-        });
-        const slateMat = new THREE.MeshStandardMaterial({
-          color: 0x52749d,
-          roughness: 0.6,
-          metalness: 0.05,
-          transparent: true,
-          opacity: 0.18
-        });
-        const sandMat = new THREE.MeshStandardMaterial({
-          color: 0xc8bba4,
-          roughness: 0.7,
-          metalness: 0.04,
-          transparent: true,
-          opacity: 0.28
-        });
-        const wireMat = new THREE.LineBasicMaterial({
-          color: 0x9b9282,
-          transparent: true,
-          opacity: 0.22
+        const material = new THREE.ShaderMaterial({
+          uniforms,
+          vertexShader: [
+            'varying vec2 vUv;',
+            'void main() {',
+            '  vUv = uv;',
+            '  gl_Position = vec4(position.xy, 0.0, 1.0);',
+            '}'
+          ].join('\n'),
+          fragmentShader: [
+            'precision mediump float;',
+            'varying vec2 vUv;',
+            'uniform float uTime;',
+            'uniform vec2 uPointer;',
+            'void main() {',
+            '  vec2 uv = vUv;',
+            '  float t = uTime * 0.14;',
+            '  vec2 p = uv - 0.5;',
+            '  float wave1 = sin(p.x * 3.1 + t + uPointer.x * 0.45) * cos(p.y * 2.4 - t * 0.8);',
+            '  float wave2 = sin((p.x - p.y) * 2.6 - t * 0.65 + uPointer.y * 0.35);',
+            '  float blend = clamp(0.5 + 0.25 * wave1 + 0.18 * wave2, 0.0, 1.0);',
+            '  vec3 eggshell = vec3(0.9686, 0.9647, 0.9490);',
+            '  vec3 pearl = vec3(0.992, 0.990, 0.980);',
+            '  vec3 warmLinen = vec3(0.933, 0.922, 0.892);',
+            '  vec3 coolMist = vec3(0.925, 0.942, 0.962);',
+            '  vec3 col = mix(eggshell, pearl, smoothstep(0.2, 0.85, blend));',
+            '  float glow = smoothstep(0.65, 0.0, length(uv - vec2(0.28 + uPointer.x * 0.06, 0.26)));',
+            '  float mist = smoothstep(0.7, 0.0, length(uv - vec2(0.76 - uPointer.x * 0.05, 0.34)));',
+            '  col = mix(col, warmLinen, glow * 0.36);',
+            '  col = mix(col, coolMist, mist * 0.28);',
+            '  gl_FragColor = vec4(col, 1.0);',
+            '}'
+          ].join('\n')
         });
 
-        const shapes = [];
-        function addSculpture(geometry, material, pos, rotSpeed, bobOffset, addWire) {
-          const holder = new THREE.Group();
-          holder.position.set(pos[0], pos[1], pos[2]);
-          const mesh = new THREE.Mesh(geometry, material);
-          holder.add(mesh);
-          if (addWire) {
-            const edges = new THREE.EdgesGeometry(geometry, 18);
-            const line = new THREE.LineSegments(edges, wireMat);
-            holder.add(line);
-          }
-          group.add(holder);
-          shapes.push({ holder, baseY: pos[1], rotSpeed, bobOffset });
-        }
+        const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+        scene.add(quad);
+        resize();
 
-        // Top-right calm orbital torus + compute tile
-        addSculpture(new THREE.TorusGeometry(2.1, 0.22, 18, 56), sandMat, [6.4, 3.0, -3.5], [0.0014, 0.0022], 0.0, false);
-        addSculpture(new THREE.BoxGeometry(1.5, 0.36, 1.5), sageMat, [5.1, 1.2, -1.8], [0.0018, 0.0028], 1.4, true);
-
-        // Left-side delicate polyhedron + floating slab
-        addSculpture(new THREE.IcosahedronGeometry(1.45, 0), slateMat, [-6.5, 2.3, -2.8], [0.0015, 0.0021], 2.5, true);
-        addSculpture(new THREE.BoxGeometry(1.2, 0.28, 1.8), sandMat, [-5.6, -2.6, -2.0], [0.0012, -0.0019], 3.7, true);
-
-        // Bottom-right subtle octahedron
-        addSculpture(new THREE.OctahedronGeometry(1.15, 0), sageMat, [6.0, -3.1, -2.5], [-0.0016, 0.002], 4.9, true);
-
-        // Subtle drifting paper-dust particles
-        const particleCount = 46;
-        const positions = new Float32Array(particleCount * 3);
-        for (let i = 0; i < particleCount; i++) {
-          positions[i * 3] = (Math.random() - 0.5) * 20;
-          positions[i * 3 + 1] = (Math.random() - 0.5) * 12;
-          positions[i * 3 + 2] = -2 - Math.random() * 6;
-        }
-        const pGeo = new THREE.BufferGeometry();
-        pGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-        const pMat = new THREE.PointsMaterial({
-          color: 0x7b7468,
-          size: 0.065,
-          transparent: true,
-          opacity: 0.26
-        });
-        const points = new THREE.Points(pGeo, pMat);
-        group.add(points);
-
-        let targetX = 0;
-        let targetY = 0;
-        let currentX = 0;
-        let currentY = 0;
-
+        let targetX = 0.5;
+        let targetY = 0.5;
         window.addEventListener('pointermove', (e) => {
-          targetX = ((e.clientX / window.innerWidth) - 0.5) * 0.9;
-          targetY = -((e.clientY / window.innerHeight) - 0.5) * 0.6;
+          targetX = e.clientX / Math.max(window.innerWidth, 1);
+          targetY = 1.0 - (e.clientY / Math.max(window.innerHeight, 1));
         }, { passive: true });
 
-        window.addEventListener('resize', () => {
-          camera.aspect = window.innerWidth / window.innerHeight;
-          camera.updateProjectionMatrix();
-          renderer.setSize(window.innerWidth, window.innerHeight);
-        });
+        window.addEventListener('resize', resize);
 
-        let clock = 0;
-        function renderFrame() {
-          clock += 0.008;
-          currentX += (targetX - currentX) * 0.035;
-          currentY += (targetY - currentY) * 0.035;
-
-          const scrollShift = Math.min(window.scrollY / 900, 1.5);
-          group.position.x = currentX * 0.6;
-          group.position.y = currentY * 0.45 + scrollShift * 0.85;
-
-          for (const s of shapes) {
-            s.holder.rotation.x += s.rotSpeed[0];
-            s.holder.rotation.y += s.rotSpeed[1];
-            s.holder.position.y = s.baseY + Math.sin(clock + s.bobOffset) * 0.18;
-          }
-          points.rotation.y = clock * 0.04;
-
+        const render = (now) => {
+          uniforms.uTime.value = now * 0.001;
+          uniforms.uPointer.value.x += (targetX - uniforms.uPointer.value.x) * 0.04;
+          uniforms.uPointer.value.y += (targetY - uniforms.uPointer.value.y) * 0.04;
           renderer.render(scene, camera);
           if (!reducedMotion) {
-            requestAnimationFrame(renderFrame);
+            requestAnimationFrame(render);
           }
-        }
+        };
 
-        renderFrame();
+        render(0);
       } catch (_) {
-        // Gracefully fall back to the warm eggshell paper background if WebGL is unavailable.
+        // Fallback smoothly to the CSS eggshell paper background.
       }
     }
   </script>
