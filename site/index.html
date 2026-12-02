@@ -4,19 +4,25 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>LLMMonitor for macOS</title>
-  <meta name="description" content="A lightweight native macOS app for Apple Silicon GPUs, remote NVIDIA clusters, and cloud model limits.">
+  <meta name="description" content="A lightweight native macOS app with Liquid Glass styling for Apple Silicon GPUs, remote NVIDIA clusters, and cloud model limits.">
   <meta property="og:title" content="LLMMonitor for macOS">
-  <meta property="og:description" content="A lightweight native macOS app for Apple Silicon GPUs, remote NVIDIA clusters, and cloud model limits.">
+  <meta property="og:description" content="A lightweight native macOS app with Liquid Glass styling for Apple Silicon GPUs, remote NVIDIA clusters, and cloud model limits.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://llm-monitor.lumaratechnologies.com">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
   <style>
-:root{--bg:#f7f6f2;--surface:#ffffff;--surface-soft:#f1efea;--ink:#1d1d1f;--secondary:#6e6e73;--caption:#86868b;--blue:#0071e3;--blue-hover:#0077ed;--border:rgba(0,0,0,0.08);--border-subtle:rgba(0,0,0,0.06);--shadow-card:0 2px 12px rgba(0,0,0,0.03),0 12px 32px rgba(0,0,0,0.04);--shadow-stage:0 24px 64px rgba(0,0,0,0.09),0 2px 8px rgba(0,0,0,0.04);--shadow-popover:0 20px 50px rgba(0,0,0,0.16),0 0 0 0.5px rgba(0,0,0,0.1);--sans:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Helvetica Neue",sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,monospace}*{box-sizing:border-box}html{scroll-behavior:smooth}html,body{margin:0;padding:0;background-color:var(--bg);color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;line-height:1.5;overflow-x:hidden}a{color:var(--blue);text-decoration:none}a:hover{text-decoration:underline}.shader-wrap{position:absolute;top:0;left:0;right:0;height:680px;pointer-events:none;z-index:0;overflow:hidden;-webkit-mask-image:linear-gradient(to bottom,rgba(0,0,0,0.9) 0%,rgba(0,0,0,0.7) 68%,transparent 100%);mask-image:linear-gradient(to bottom,rgba(0,0,0,0.9) 0%,rgba(0,0,0,0.7) 68%,transparent 100%)}#hero-shader{display:block;width:100%;height:100%}header{position:sticky;top:0;z-index:20;height:48px;background:rgba(247,246,242,0.82);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid var(--border)}.nav-inner{max-width:980px;height:100%;margin:0 auto;padding:0 22px;display:flex;align-items:center;justify-content:space-between;gap:16px}.wordmark{font-size:16px;font-weight:600;letter-spacing:-0.02em;color:var(--ink)}.wordmark:hover{text-decoration:none}nav{display:flex;align-items:center;gap:22px;font-size:12.5px}nav a.nav-link{color:var(--ink);opacity:0.82;font-weight:400;transition:opacity 0.15s ease}nav a.nav-link:hover{opacity:1;text-decoration:none}.nav-pill{display:inline-flex;align-items:center;justify-content:center;background:var(--blue);color:#ffffff;font-size:12px;font-weight:500;padding:5px 13px;border-radius:980px;transition:background 0.15s ease}.nav-pill:hover{background:var(--blue-hover);text-decoration:none}@media (max-width:560px){nav{gap:14px}nav a.hide-xs{display:none}}main{position:relative;z-index:1}.container{max-width:980px;margin:0 auto;padding:0 22px}.hero{text-align:center;padding:76px 0 42px}h1{margin:0 auto 18px;max-width:720px;font-size:clamp(38px,5.8vw,60px);font-weight:600;letter-spacing:-0.03em;line-height:1.07;color:var(--ink)}.subtitle{margin:0 auto 28px;max-width:580px;font-size:20px;font-weight:400;line-height:1.42;letter-spacing:-0.012em;color:var(--secondary)}@media (max-width:640px){.hero{padding:52px 0 32px}.subtitle{font-size:17px}}.hero-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:18px;margin-bottom:16px}.btn-download{display:inline-flex;align-items:center;justify-content:center;background:var(--blue);color:#ffffff;font-size:16px;font-weight:500;letter-spacing:-0.01em;padding:12px 24px;border-radius:980px;transition:background 0.15s ease,transform 0.15s ease}.btn-download:hover{background:var(--blue-hover);text-decoration:none;transform:translateY(-1px)}.hero-link{font-size:16px;font-weight:400;color:var(--blue);letter-spacing:-0.01em}.hero-meta{margin:0;font-size:13px;color:var(--caption);letter-spacing:-0.005em}.stage{max-width:820px;margin:42px auto 0}.mac-slice{position:relative;border-radius:20px;overflow:hidden;background:linear-gradient(145deg,#ede9df 0%,#e5e0d4 48%,#d9d5cb 100%);border:1px solid rgba(0,0,0,0.08);box-shadow:var(--shadow-stage);padding-bottom:34px}.mac-menubar{height:30px;padding:0 14px;background:rgba(255,255,255,0.72);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-bottom:1px solid rgba(0,0,0,0.07);display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--ink);user-select:none}.mb-left{display:flex;align-items:center;gap:14px;font-weight:500}.mb-apple{width:11px;height:11px;border-radius:3px;background:var(--ink);opacity:0.85}.mb-muted{font-weight:400;color:var(--secondary)}.mb-right{display:flex;align-items:center;gap:12px;font-variant-numeric:tabular-nums}.mb-status-pill{display:inline-flex;align-items:center;gap:6px;padding:2px 9px;border-radius:5px;background:rgba(0,113,227,0.12);color:#0058b0;font-weight:600;font-size:11.5px}.mb-status-dot{width:6px;height:6px;border-radius:50%;background:#28a745}.popover-anchor{display:flex;justify-content:center;padding:22px 18px 0}.popover-card{width:100%;max-width:440px;background:rgba(255,255,255,0.92);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);border-radius:14px;box-shadow:var(--shadow-popover);padding:16px;text-align:left}.pop-head{display:flex;align-items:center;justify-content:space-between;padding-bottom:12px;border-bottom:1px solid rgba(0,0,0,0.06);margin-bottom:12px}.pop-title{font-size:13.5px;font-weight:600;letter-spacing:-0.01em;color:var(--ink)}.pop-state{font-size:11.5px;color:var(--caption);font-weight:500}.pop-rows{display:grid;gap:10px}.pop-row{background:var(--surface-soft);border-radius:10px;padding:11px 13px}.pop-row-top{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:6px}.pop-label{font-size:12px;font-weight:600;color:var(--ink)}.pop-val{font-size:12px;color:var(--secondary);font-variant-numeric:tabular-nums}.bar-track{height:5px;border-radius:999px;background:rgba(0,0,0,0.08);overflow:hidden}.bar-fill{height:100%;border-radius:999px;background:var(--blue)}.bar-fill.green{background:#2f855a}.bar-fill.slate{background:#4b5563}.quota-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:2px}.quota-item-top{display:flex;justify-content:space-between;font-size:11.5px;color:var(--secondary);margin-bottom:5px;font-variant-numeric:tabular-nums}.quota-item-top strong{color:var(--ink);font-weight:600}section{padding-top:72px}.section-title{margin:0 0 24px;font-size:28px;font-weight:600;letter-spacing:-0.025em;color:var(--ink);text-align:center}.grid-3{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}.grid-2{display:grid;grid-template-columns:repeat(2,1fr);gap:18px}@media (max-width:780px){.grid-3,.grid-2{grid-template-columns:1fr}section{padding-top:54px}.section-title{font-size:24px}}.card{background:var(--surface);border:1px solid var(--border-subtle);border-radius:18px;padding:26px;box-shadow:var(--shadow-card)}.card h3{margin:0 0 8px;font-size:18px;font-weight:600;letter-spacing:-0.015em;color:var(--ink)}.card p{margin:0;font-size:15px;line-height:1.52;color:var(--secondary)}.code-wrap{position:relative;margin-top:16px;background:var(--surface-soft);border:1px solid var(--border-subtle);border-radius:12px;padding:14px 56px 14px 14px;overflow-x:auto}.code-wrap pre{margin:0;font-family:var(--mono);font-size:12px;line-height:1.6;color:var(--ink);white-space:pre}.copy-btn{position:absolute;top:10px;right:10px;background:var(--surface);color:var(--secondary);border:1px solid var(--border);border-radius:8px;padding:4px 10px;font-family:var(--sans);font-size:11.5px;font-weight:500;cursor:pointer;transition:color 0.15s ease,border-color 0.15s ease}.copy-btn:hover{color:var(--ink);border-color:rgba(0,0,0,0.22)}.verify-wrap{padding-top:44px;text-align:center}details.checksums{display:inline-block;width:100%;max-width:720px;text-align:left;background:var(--surface);border:1px solid var(--border-subtle);border-radius:14px;padding:14px 18px}details.checksums summary{cursor:pointer;font-size:13.5px;font-weight:500;color:var(--secondary);list-style:none;display:flex;align-items:center;justify-content:space-between}details.checksums summary::-webkit-details-marker{display:none}details.checksums summary::after{content:"Show";font-size:12.5px;color:var(--blue)}details.checksums[open] summary::after{content:"Hide"}.hash-list{margin:14px 0 2px;padding:12px 0 0;border-top:1px solid var(--border-subtle);display:grid;gap:10px;font-size:12px}.hash-item{display:flex;flex-direction:column;gap:2px}.hash-name{font-weight:600;color:var(--ink)}.hash-val{font-family:var(--mono);color:var(--secondary);word-break:break-all}footer{max-width:980px;margin:68px auto 0;padding:22px 22px 44px;border-top:1px solid var(--border);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;font-size:12.5px;color:var(--caption)}footer a{color:var(--secondary)}footer a:hover{color:var(--ink)}.footer-links{display:flex;gap:16px}
+:root{--bg:#f7f6f2;--surface:rgba(255,255,255,0.82);--surface-solid:#ffffff;--surface-soft:rgba(241,239,234,0.84);--ink:#1d1d1f;--secondary:#6e6e73;--caption:#86868b;--blue:#0071e3;--blue-hover:#0077ed;--border:rgba(0,0,0,0.08);--border-subtle:rgba(0,0,0,0.06);--shadow-card:0 2px 12px rgba(0,0,0,0.03),0 14px 36px rgba(0,0,0,0.05);--shadow-stage:0 28px 70px rgba(0,0,0,0.10),0 2px 10px rgba(0,0,0,0.04);--shadow-popover:0 22px 54px rgba(0,0,0,0.16),0 0 0 0.5px rgba(0,0,0,0.10);--sans:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Helvetica Neue",sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,monospace}*{box-sizing:border-box}html{scroll-behavior:smooth}html,body{margin:0;padding:0;background-color:var(--bg);background-image:radial-gradient(960px 620px at 14% 4%,rgba(214,228,248,0.42),transparent 62%),radial-gradient(880px 580px at 88% 12%,rgba(232,223,207,0.48),transparent 60%),radial-gradient(760px 540px at 50% 88%,rgba(209,235,227,0.28),transparent 65%);color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;line-height:1.5;overflow-x:hidden}a{color:var(--blue);text-decoration:none}a:hover{text-decoration:underline}#scene-canvas{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}header{position:sticky;top:0;z-index:20;height:48px;background:rgba(247,246,242,0.78);backdrop-filter:saturate(180%) blur(22px);-webkit-backdrop-filter:saturate(180%) blur(22px);border-bottom:1px solid var(--border)}.nav-inner{max-width:980px;height:100%;margin:0 auto;padding:0 22px;display:flex;align-items:center;justify-content:space-between;gap:16px}.wordmark{font-size:16px;font-weight:600;letter-spacing:-0.02em;color:var(--ink)}.wordmark:hover{text-decoration:none}nav{display:flex;align-items:center;gap:22px;font-size:12.5px}nav a.nav-link{color:var(--ink);opacity:0.82;font-weight:400;transition:opacity 0.15s ease}nav a.nav-link:hover{opacity:1;text-decoration:none}.nav-pill{display:inline-flex;align-items:center;justify-content:center;background:var(--blue);color:#ffffff;font-size:12px;font-weight:500;padding:5px 13px;border-radius:980px;transition:background 0.15s ease}.nav-pill:hover{background:var(--blue-hover);text-decoration:none}@media (max-width:560px){nav{gap:14px}nav a.hide-xs{display:none}}main{position:relative;z-index:1}.container{max-width:980px;margin:0 auto;padding:0 22px}.hero{text-align:center;padding:82px 0 46px}h1{margin:0 auto 18px;max-width:720px;font-size:clamp(38px,5.8vw,62px);font-weight:600;letter-spacing:-0.032em;line-height:1.06;color:var(--ink)}.subtitle{margin:0 auto 28px;max-width:580px;font-size:20px;font-weight:400;line-height:1.42;letter-spacing:-0.012em;color:var(--secondary)}@media (max-width:640px){.hero{padding:52px 0 32px}.subtitle{font-size:17px}}.hero-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:18px;margin-bottom:16px}.btn-download{display:inline-flex;align-items:center;justify-content:center;background:var(--blue);color:#ffffff;font-size:16px;font-weight:500;letter-spacing:-0.01em;padding:12px 26px;border-radius:980px;box-shadow:0 8px 24px rgba(0,113,227,0.22);transition:background 0.15s ease,transform 0.15s ease}.btn-download:hover{background:var(--blue-hover);text-decoration:none;transform:translateY(-1px)}.hero-link{font-size:16px;font-weight:400;color:var(--blue);letter-spacing:-0.01em}.hero-meta{margin:0;font-size:13px;color:var(--caption);letter-spacing:-0.005em}.stage{max-width:820px;margin:44px auto 0}.mac-slice{position:relative;border-radius:22px;overflow:hidden;background:linear-gradient(145deg,rgba(239,235,226,0.88) 0%,rgba(229,224,213,0.84) 48%,rgba(216,222,232,0.86) 100%);backdrop-filter:saturate(160%) blur(24px);-webkit-backdrop-filter:saturate(160%) blur(24px);border:1px solid rgba(255,255,255,0.68);box-shadow:var(--shadow-stage);padding-bottom:36px}.mac-menubar{height:30px;padding:0 14px;background:rgba(255,255,255,0.68);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-bottom:1px solid rgba(0,0,0,0.06);display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--ink);user-select:none}.mb-left{display:flex;align-items:center;gap:14px;font-weight:500}.mb-apple{width:11px;height:11px;border-radius:3px;background:var(--ink);opacity:0.85}.mb-muted{font-weight:400;color:var(--secondary)}.mb-right{display:flex;align-items:center;gap:12px;font-variant-numeric:tabular-nums}.mb-status-pill{display:inline-flex;align-items:center;gap:6px;padding:2px 9px;border-radius:980px;background:rgba(0,113,227,0.12);color:#0058b0;font-weight:600;font-size:11.5px}.mb-status-dot{width:6px;height:6px;border-radius:50%;background:#28a745}.popover-anchor{display:flex;justify-content:center;padding:24px 18px 0}.popover-card{width:100%;max-width:450px;background:rgba(255,255,255,0.84);backdrop-filter:saturate(180%) blur(28px);-webkit-backdrop-filter:saturate(180%) blur(28px);border:1px solid rgba(255,255,255,0.75);border-radius:18px;box-shadow:var(--shadow-popover);padding:16px;text-align:left}.pop-head{display:flex;align-items:center;justify-content:space-between;padding-bottom:12px;border-bottom:1px solid rgba(0,0,0,0.06);margin-bottom:12px}.pop-title{font-size:13.5px;font-weight:600;letter-spacing:-0.01em;color:var(--ink)}.pop-state{font-size:11.5px;color:var(--caption);font-weight:500}.pop-rows{display:grid;gap:10px}.pop-row{background:rgba(245,244,240,0.78);border:1px solid rgba(0,0,0,0.04);border-radius:12px;padding:11px 13px}.pop-row-top{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:6px}.pop-label{font-size:12px;font-weight:600;color:var(--ink)}.pop-val{font-size:12px;color:var(--secondary);font-variant-numeric:tabular-nums}.bar-track{height:5px;border-radius:999px;background:rgba(0,0,0,0.08);overflow:hidden}.bar-fill{height:100%;border-radius:999px;background:var(--blue)}.bar-fill.green{background:#2f855a}.bar-fill.slate{background:#4b5563}.quota-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:2px}.quota-item-top{display:flex;justify-content:space-between;font-size:11.5px;color:var(--secondary);margin-bottom:5px;font-variant-numeric:tabular-nums}.quota-item-top strong{color:var(--ink);font-weight:600}section{padding-top:76px}.section-title{margin:0 0 24px;font-size:28px;font-weight:600;letter-spacing:-0.025em;color:var(--ink);text-align:center}.grid-3{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}.grid-2{display:grid;grid-template-columns:repeat(2,1fr);gap:18px}@media (max-width:780px){.grid-3,.grid-2{grid-template-columns:1fr}section{padding-top:54px}.section-title{font-size:24px}}.card{background:var(--surface);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border:1px solid rgba(255,255,255,0.78);border-radius:20px;padding:26px;box-shadow:var(--shadow-card)}.card h3{margin:0 0 8px;font-size:18px;font-weight:600;letter-spacing:-0.015em;color:var(--ink)}.card p{margin:0;font-size:15px;line-height:1.52;color:var(--secondary)}.code-wrap{position:relative;margin-top:16px;background:var(--surface-soft);border:1px solid var(--border-subtle);border-radius:12px;padding:14px 56px 14px 14px;overflow-x:auto}.code-wrap pre{margin:0;font-family:var(--mono);font-size:12px;line-height:1.6;color:var(--ink);white-space:pre}.copy-btn{position:absolute;top:10px;right:10px;background:var(--surface-solid);color:var(--secondary);border:1px solid var(--border);border-radius:8px;padding:4px 10px;font-family:var(--sans);font-size:11.5px;font-weight:500;cursor:pointer;transition:color 0.15s ease,border-color 0.15s ease}.copy-btn:hover{color:var(--ink);border-color:rgba(0,0,0,0.22)}.verify-wrap{padding-top:44px;text-align:center}details.checksums{display:inline-block;width:100%;max-width:720px;text-align:left;background:var(--surface);backdrop-filter:saturate(180%) blur(18px);-webkit-backdrop-filter:saturate(180%) blur(18px);border:1px solid rgba(255,255,255,0.75);border-radius:16px;padding:14px 18px;box-shadow:var(--shadow-card)}details.checksums summary{cursor:pointer;font-size:13.5px;font-weight:500;color:var(--secondary);list-style:none;display:flex;align-items:center;justify-content:space-between}details.checksums summary::-webkit-details-marker{display:none}details.checksums summary::after{content:"Show";font-size:12.5px;color:var(--blue)}details.checksums[open] summary::after{content:"Hide"}.hash-list{margin:14px 0 2px;padding:12px 0 0;border-top:1px solid var(--border-subtle);display:grid;gap:10px;font-size:12px}.hash-item{display:flex;flex-direction:column;gap:2px}.hash-name{font-weight:600;color:var(--ink)}.hash-val{font-family:var(--mono);color:var(--secondary);word-break:break-all}footer{position:relative;z-index:1;max-width:980px;margin:68px auto 0;padding:22px 22px 44px;border-top:1px solid var(--border);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;font-size:12.5px;color:var(--caption)}footer a{color:var(--secondary)}footer a:hover{color:var(--ink)}.footer-links{display:flex;gap:16px}
   </style>
 </head>
 <body>
-  <div class="shader-wrap" aria-hidden="true">
-    <canvas id="hero-shader"></canvas>
-  </div>
+  <canvas id="scene-canvas" aria-hidden="true"></canvas>
 
   <header>
     <div class="nav-inner">
@@ -25,7 +31,7 @@
         <a class="nav-link hide-xs" href="#overview">Overview</a>
         <a class="nav-link" href="#install">Install</a>
         <a class="nav-link" href="https://github.com/Lumara-Technologies-LLC/llm-monitor" target="_blank" rel="noopener">GitHub</a>
-        <a class="nav-pill" href="https://github.com/Lumara-Technologies-LLC/llm-monitor/releases/download/v1.0.0/LLMMonitor-v1.0.0-macos-arm64.dmg">Download</a>
+        <a class="nav-pill" href="https://github.com/Lumara-Technologies-LLC/llm-monitor/releases/download/v1.1.0/LLMMonitor-v1.1.0-macos-arm64.dmg">Download</a>
       </nav>
     </div>
   </header>
@@ -35,20 +41,20 @@
       <section class="hero" aria-label="Introduction">
         <h1>Your GPUs and LLMs. Right in the menu bar.</h1>
         <p class="subtitle">
-          A lightweight native macOS app for Apple Silicon GPUs, remote NVIDIA clusters, and cloud model limits.
+          A lightweight native macOS app with Liquid Glass styling for Apple Silicon GPUs, remote NVIDIA clusters, and cloud model limits.
         </p>
         <div class="hero-actions">
-          <a class="btn-download" href="https://github.com/Lumara-Technologies-LLC/llm-monitor/releases/download/v1.0.0/LLMMonitor-v1.0.0-macos-arm64.dmg">
+          <a class="btn-download" href="https://github.com/Lumara-Technologies-LLC/llm-monitor/releases/download/v1.1.0/LLMMonitor-v1.1.0-macos-arm64.dmg">
             Download for macOS
           </a>
-          <a class="hero-link" href="https://github.com/Lumara-Technologies-LLC/llm-monitor/releases/download/v1.0.0/LLMMonitor-v1.0.0-macos-arm64.zip">
+          <a class="hero-link" href="https://github.com/Lumara-Technologies-LLC/llm-monitor/releases/download/v1.1.0/LLMMonitor-v1.1.0-macos-arm64.zip">
             Download ZIP &rsaquo;
           </a>
           <a class="hero-link" href="https://github.com/Lumara-Technologies-LLC/llm-monitor" target="_blank" rel="noopener">
             GitHub &rsaquo;
           </a>
         </div>
-        <p class="hero-meta">v1.0.0 &middot; macOS 14+ &middot; Apple Silicon &middot; 1.7 MB &middot; MIT Open Source</p>
+        <p class="hero-meta">v1.1.0 &middot; macOS 14+ (Liquid Glass on 26+) &middot; Apple Silicon &middot; 1.9 MB &middot; MIT Open Source</p>
 
         <div class="stage">
           <div class="mac-slice" aria-label="LLMMonitor macOS menu bar and popover preview">
@@ -123,7 +129,7 @@
           </div>
           <div class="card">
             <h3>Remote GPU clusters</h3>
-            <p>Monitor VRAM, temperature, power draw, and KV cache over LAN or Tailscale via Fleet Dashboard, vLLM, TabbyAPI, or DCGM/Prometheus.</p>
+            <p>Connect vLLM, TabbyAPI, Ollama, LiteLLM, Fleet Dashboard, or DCGM/Prometheus nodes from Settings with live connection testing and presets.</p>
           </div>
           <div class="card">
             <h3>Cloud model limits</h3>
@@ -137,7 +143,7 @@
         <div class="grid-2">
           <div class="card">
             <h3>Prebuilt app</h3>
-            <p>Drag <strong>LLMMonitor.app</strong> into <code>/Applications</code>. Because v1.0.0 is ad-hoc signed, clear macOS quarantine once before opening:</p>
+            <p>Drag <strong>LLMMonitor.app</strong> into <code>/Applications</code>. Because v1.1.0 is ad-hoc signed, clear macOS quarantine once before opening:</p>
             <div class="code-wrap">
               <button class="copy-btn" data-copy="xattr -cr /Applications/LLMMonitor.app&#10;open /Applications/LLMMonitor.app">Copy</button>
               <pre>xattr -cr /Applications/LLMMonitor.app
@@ -159,15 +165,15 @@ open build/LLMMonitor.app</pre>
 
         <div class="verify-wrap">
           <details class="checksums">
-            <summary>Release checksums (v1.0.0)</summary>
+            <summary>Release checksums (v1.1.0)</summary>
             <div class="hash-list">
               <div class="hash-item">
-                <span class="hash-name">LLMMonitor-v1.0.0-macos-arm64.dmg (1.7 MB)</span>
-                <span class="hash-val">8df551d05fcfdf16b55c6d958d34cec450769a4f9a9337a467ae75b38c2f598a</span>
+                <span class="hash-name">LLMMonitor-v1.1.0-macos-arm64.dmg (1.9 MB)</span>
+                <span class="hash-val">10c3889a21d3f85569266343cd824589c9791cd1ac684eb50f6829eafa7680d6</span>
               </div>
               <div class="hash-item">
-                <span class="hash-name">LLMMonitor-v1.0.0-macos-arm64.zip (1.2 MB)</span>
-                <span class="hash-val">2f5f8e616ec5f629652ebdfda971862e76731b3c2028b176e739eb27f8fff54e</span>
+                <span class="hash-name">LLMMonitor-v1.1.0-macos-arm64.zip (1.4 MB)</span>
+                <span class="hash-val">c488849a2fa88c6bb376c93600a076e78934f324aecf8cdc78b90ed4fce642cc</span>
               </div>
             </div>
           </details>
@@ -200,93 +206,265 @@ open build/LLMMonitor.app</pre>
   </script>
 
   <script type="module">
-    import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+    import * as THREE from 'three';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-    const canvas = document.getElementById('hero-shader');
+    const canvas = document.getElementById('scene-canvas');
     if (canvas) {
       try {
         const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: false, powerPreference: 'low-power' });
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-
-        const host = canvas.parentElement;
-        const resize = () => {
-          const w = host ? host.clientWidth : window.innerWidth;
-          const h = host ? host.clientHeight : 680;
-          renderer.setSize(w, h, false);
-          uniforms.uResolution.value.set(w, h);
-        };
+        const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.08;
 
         const scene = new THREE.Scene();
-        const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+        pmrem.dispose();
 
-        const uniforms = {
-          uTime: { value: 0 },
-          uPointer: { value: new THREE.Vector2(0.5, 0.5) },
-          uResolution: { value: new THREE.Vector2(window.innerWidth, 680) }
-        };
+        const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
+        camera.position.set(0, 0, 14.5);
 
-        const material = new THREE.ShaderMaterial({
-          uniforms,
-          vertexShader: [
-            'varying vec2 vUv;',
-            'void main() {',
-            '  vUv = uv;',
-            '  gl_Position = vec4(position.xy, 0.0, 1.0);',
-            '}'
-          ].join('\n'),
-          fragmentShader: [
-            'precision mediump float;',
-            'varying vec2 vUv;',
-            'uniform float uTime;',
-            'uniform vec2 uPointer;',
-            'void main() {',
-            '  vec2 uv = vUv;',
-            '  float t = uTime * 0.14;',
-            '  vec2 p = uv - 0.5;',
-            '  float wave1 = sin(p.x * 3.1 + t + uPointer.x * 0.45) * cos(p.y * 2.4 - t * 0.8);',
-            '  float wave2 = sin((p.x - p.y) * 2.6 - t * 0.65 + uPointer.y * 0.35);',
-            '  float blend = clamp(0.5 + 0.25 * wave1 + 0.18 * wave2, 0.0, 1.0);',
-            '  vec3 eggshell = vec3(0.9686, 0.9647, 0.9490);',
-            '  vec3 pearl = vec3(0.992, 0.990, 0.980);',
-            '  vec3 warmLinen = vec3(0.933, 0.922, 0.892);',
-            '  vec3 coolMist = vec3(0.925, 0.942, 0.962);',
-            '  vec3 col = mix(eggshell, pearl, smoothstep(0.2, 0.85, blend));',
-            '  float glow = smoothstep(0.65, 0.0, length(uv - vec2(0.28 + uPointer.x * 0.06, 0.26)));',
-            '  float mist = smoothstep(0.7, 0.0, length(uv - vec2(0.76 - uPointer.x * 0.05, 0.34)));',
-            '  col = mix(col, warmLinen, glow * 0.36);',
-            '  col = mix(col, coolMist, mist * 0.28);',
-            '  gl_FragColor = vec4(col, 1.0);',
-            '}'
-          ].join('\n')
+        const keyLight = new THREE.DirectionalLight(0xffffff, 1.45);
+        keyLight.position.set(7, 10, 10);
+        scene.add(keyLight);
+
+        const coolRim = new THREE.DirectionalLight(0x9ec5ff, 1.05);
+        coolRim.position.set(-9, 5, 6);
+        scene.add(coolRim);
+
+        const warmFill = new THREE.DirectionalLight(0xffe9cf, 0.9);
+        warmFill.position.set(6, -6, 8);
+        scene.add(warmFill);
+
+        // Apple-style Liquid Glass, porcelain ceramic, and brushed titanium physical materials
+        const liquidGlassMat = new THREE.MeshPhysicalMaterial({
+          color: 0xeef5ff,
+          roughness: 0.12,
+          metalness: 0.04,
+          transmission: 0.72,
+          ior: 1.46,
+          thickness: 1.4,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.08,
+          envMapIntensity: 1.15
         });
 
-        const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
-        scene.add(quad);
-        resize();
+        const warmGlassMat = new THREE.MeshPhysicalMaterial({
+          color: 0xf4ece0,
+          roughness: 0.16,
+          metalness: 0.05,
+          transmission: 0.58,
+          ior: 1.42,
+          thickness: 1.1,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.1,
+          envMapIntensity: 1.05
+        });
 
-        let targetX = 0.5;
-        let targetY = 0.5;
+        const titaniumMat = new THREE.MeshPhysicalMaterial({
+          color: 0xd8dce3,
+          roughness: 0.24,
+          metalness: 0.82,
+          clearcoat: 0.45,
+          clearcoatRoughness: 0.18,
+          envMapIntensity: 1.2
+        });
+
+        const appleBlueGlassMat = new THREE.MeshPhysicalMaterial({
+          color: 0x3b8eea,
+          roughness: 0.16,
+          metalness: 0.12,
+          transmission: 0.42,
+          ior: 1.45,
+          thickness: 0.9,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.08
+        });
+
+        const sageGlassMat = new THREE.MeshPhysicalMaterial({
+          color: 0x54b28d,
+          roughness: 0.18,
+          metalness: 0.08,
+          transmission: 0.46,
+          ior: 1.44,
+          thickness: 0.9,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.1
+        });
+
+        const pearlCeramicMat = new THREE.MeshPhysicalMaterial({
+          color: 0xfaf7f0,
+          roughness: 0.28,
+          metalness: 0.04,
+          clearcoat: 0.85,
+          clearcoatRoughness: 0.12
+        });
+
+        function createRoundedTile(width, height, radius, depth) {
+          const s = new THREE.Shape();
+          const x = -width / 2;
+          const y = -height / 2;
+          s.moveTo(x + radius, y);
+          s.lineTo(x + width - radius, y);
+          s.quadraticCurveTo(x + width, y, x + width, y + radius);
+          s.lineTo(x + width, y + height - radius);
+          s.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+          s.lineTo(x + radius, y + height);
+          s.quadraticCurveTo(x, y + height, x, y + height - radius);
+          s.lineTo(x, y + radius);
+          s.quadraticCurveTo(x, y, x + radius, y);
+          const geo = new THREE.ExtrudeGeometry(s, {
+            depth,
+            bevelEnabled: true,
+            bevelSegments: 5,
+            steps: 1,
+            bevelSize: 0.055,
+            bevelThickness: 0.055
+          });
+          geo.center();
+          return geo;
+        }
+
+        const rig = new THREE.Group();
+        scene.add(rig);
+
+        const actors = [];
+        function addActor(object, pos, rot, spin, bobAmp, bobPhase) {
+          object.position.set(pos[0], pos[1], pos[2]);
+          object.rotation.set(rot[0], rot[1], rot[2]);
+          rig.add(object);
+          actors.push({ object, baseY: pos[1], baseX: pos[0], spin, bobAmp, bobPhase });
+        }
+
+        // 1. Hero Left: Sculptural Liquid Glass ribbon knot + companion pearl orb
+        const knot = new THREE.Mesh(new THREE.TorusKnotGeometry(1.12, 0.28, 150, 28, 2, 3), liquidGlassMat);
+        addActor(knot, [-6.1, 2.35, -1.6], [0.35, 0.5, 0.2], [0.0022, 0.0036, 0.0008], 0.24, 0.0);
+
+        const heroLeftOrb = new THREE.Mesh(new THREE.SphereGeometry(0.42, 40, 40), appleBlueGlassMat);
+        addActor(heroLeftOrb, [-4.35, 3.65, -2.8], [0, 0, 0], [0.002, 0.003, 0], 0.18, 1.3);
+
+        // 2. Hero Right: Layered Apple Silicon Compute Tiles + orbital titanium & blue glass rings
+        const tileStack = new THREE.Group();
+        const tileGeo = createRoundedTile(1.85, 1.85, 0.32, 0.14);
+        const tileTop = new THREE.Mesh(tileGeo, liquidGlassMat);
+        tileTop.position.z = 0.34;
+        const tileMid = new THREE.Mesh(tileGeo, titaniumMat);
+        tileMid.scale.set(0.92, 0.92, 0.85);
+        const tileBot = new THREE.Mesh(tileGeo, pearlCeramicMat);
+        tileBot.position.z = -0.34;
+        tileBot.scale.set(0.84, 0.84, 0.8);
+        const haloRing = new THREE.Mesh(new THREE.TorusGeometry(1.62, 0.048, 24, 96), appleBlueGlassMat);
+        haloRing.rotation.x = Math.PI * 0.42;
+        tileStack.add(tileTop, tileMid, tileBot, haloRing);
+        addActor(tileStack, [6.15, 2.1, -1.5], [0.45, -0.52, -0.18], [0.0014, 0.0032, 0.0006], 0.22, 2.1);
+
+        // 3. Mid-Left: Sculptural frosted capsule + sage glass sphere
+        const capsuleCluster = new THREE.Group();
+        const capMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 1.05, 18, 36), warmGlassMat);
+        const capRing = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.04, 20, 72), titaniumMat);
+        capRing.rotation.set(0.9, 0.4, 0);
+        const capOrb = new THREE.Mesh(new THREE.SphereGeometry(0.32, 36, 36), sageGlassMat);
+        capOrb.position.set(0.82, 0.52, 0.32);
+        capsuleCluster.add(capMesh, capRing, capOrb);
+        addActor(capsuleCluster, [-5.95, -2.55, -1.8], [0.2, 0.3, -0.45], [0.0018, -0.0028, 0.001], 0.25, 3.2);
+
+        // 4. Mid-Right: Precision dual orbital gyroscope with glass core
+        const gyro = new THREE.Group();
+        const outerRing = new THREE.Mesh(new THREE.TorusGeometry(1.42, 0.075, 24, 96), titaniumMat);
+        const innerRing = new THREE.Mesh(new THREE.TorusGeometry(1.02, 0.06, 22, 84), liquidGlassMat);
+        innerRing.rotation.set(Math.PI * 0.46, Math.PI * 0.2, 0);
+        const coreSphere = new THREE.Mesh(new THREE.SphereGeometry(0.46, 40, 40), warmGlassMat);
+        gyro.add(outerRing, innerRing, coreSphere);
+        addActor(gyro, [6.05, -2.9, -2.0], [0.3, -0.35, 0.2], [0.0026, -0.0022, 0.0014], 0.24, 4.4);
+
+        // 5. Lower Depth: Tactile Liquid Glass lenses & subtle pearl orbs
+        const lensGeo = new THREE.SphereGeometry(0.75, 42, 42);
+        const lowerLeftLens = new THREE.Mesh(lensGeo, liquidGlassMat);
+        lowerLeftLens.scale.set(1.25, 0.48, 1.25);
+        addActor(lowerLeftLens, [-5.3, -7.1, -2.2], [0.5, 0.2, 0.35], [0.0015, 0.0024, 0.0006], 0.2, 5.1);
+
+        const lowerRightTile = new THREE.Mesh(createRoundedTile(1.5, 1.5, 0.28, 0.16), sageGlassMat);
+        addActor(lowerRightTile, [5.4, -7.4, -2.4], [-0.4, 0.5, 0.2], [0.0018, -0.0026, 0.0009], 0.22, 1.9);
+
+        // Ambient smooth glass bokeh orbs across depth field
+        const orbGroup = new THREE.Group();
+        const smallOrbGeo = new THREE.SphereGeometry(1, 24, 24);
+        const orbMats = [pearlCeramicMat, liquidGlassMat, titaniumMat, appleBlueGlassMat, sageGlassMat];
+        const orbSeeds = [
+          [-3.2, 1.1, -5.5, 0.18], [3.5, 4.1, -5.2, 0.16], [-7.8, -0.4, -4.4, 0.24],
+          [7.9, 0.1, -4.8, 0.22], [-2.9, -4.8, -5.8, 0.19], [3.1, -5.3, -5.4, 0.17],
+          [-7.4, -5.2, -5.0, 0.21], [7.3, -5.1, -4.6, 0.20], [0.4, 4.6, -6.2, 0.15],
+          [-1.6, -8.2, -5.6, 0.18], [2.4, -8.6, -5.2, 0.16], [7.6, 3.8, -5.4, 0.19]
+        ];
+        orbSeeds.forEach((seed, idx) => {
+          const orb = new THREE.Mesh(smallOrbGeo, orbMats[idx % orbMats.length]);
+          orb.position.set(seed[0], seed[1], seed[2]);
+          orb.scale.setScalar(seed[3]);
+          orbGroup.add(orb);
+        });
+        rig.add(orbGroup);
+
+        let targetX = 0;
+        let targetY = 0;
+        let currentX = 0;
+        let currentY = 0;
+        let currentScroll = 0;
+
         window.addEventListener('pointermove', (e) => {
-          targetX = e.clientX / Math.max(window.innerWidth, 1);
-          targetY = 1.0 - (e.clientY / Math.max(window.innerHeight, 1));
+          targetX = ((e.clientX / Math.max(window.innerWidth, 1)) - 0.5) * 1.4;
+          targetY = -((e.clientY / Math.max(window.innerHeight, 1)) - 0.5) * 0.9;
         }, { passive: true });
 
-        window.addEventListener('resize', resize);
+        const handleResize = () => {
+          const w = window.innerWidth;
+          const h = window.innerHeight;
+          camera.aspect = w / h;
+          camera.updateProjectionMatrix();
+          renderer.setSize(w, h);
+          const narrowScale = w < 900 ? 0.72 : 1.0;
+          rig.scale.setScalar(narrowScale);
+        };
+        handleResize();
+        window.addEventListener('resize', handleResize);
 
-        const render = (now) => {
-          uniforms.uTime.value = now * 0.001;
-          uniforms.uPointer.value.x += (targetX - uniforms.uPointer.value.x) * 0.04;
-          uniforms.uPointer.value.y += (targetY - uniforms.uPointer.value.y) * 0.04;
+        let t = 0;
+        function animate() {
+          t += 0.011;
+          currentX += (targetX - currentX) * 0.045;
+          currentY += (targetY - currentY) * 0.045;
+
+          const maxScroll = Math.max(document.documentElement.scrollHeight - window.innerHeight, 1);
+          const scrollNorm = Math.min(Math.max(window.scrollY / maxScroll, 0), 1);
+          currentScroll += (scrollNorm - currentScroll) * 0.06;
+
+          rig.position.x = currentX * 0.65;
+          rig.position.y = currentY * 0.45 + currentScroll * 6.8;
+          rig.rotation.y = currentX * 0.09;
+          rig.rotation.x = -currentY * 0.06;
+
+          keyLight.position.x = 7 + currentX * 3.5;
+          keyLight.position.y = 10 + currentY * 2.5;
+
+          for (const a of actors) {
+            a.object.rotation.x += a.spin[0];
+            a.object.rotation.y += a.spin[1];
+            a.object.rotation.z += a.spin[2];
+            a.object.position.y = a.baseY + Math.sin(t + a.bobPhase) * a.bobAmp;
+          }
+          orbGroup.rotation.y = t * 0.03;
+
           renderer.render(scene, camera);
           if (!reducedMotion) {
-            requestAnimationFrame(render);
+            requestAnimationFrame(animate);
           }
-        };
+        }
 
-        render(0);
+        animate();
       } catch (_) {
-        // Fallback smoothly to the CSS eggshell paper background.
+        // Gracefully fall back to the warm eggshell CSS gradient if WebGL is unavailable.
       }
     }
   </script>
