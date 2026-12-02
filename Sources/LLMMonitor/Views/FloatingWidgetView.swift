@@ -24,19 +24,6 @@ struct FloatingWidgetView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .overlay {
-            if #unavailable(macOS 26.0) {
-                RoundedRectangle(cornerRadius: 15, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [Color.white.opacity(0.24), Color.white.opacity(0.06)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 1
-                    )
-            }
-        }
     }
 
     private var headerRow: some View {
@@ -65,64 +52,33 @@ struct FloatingWidgetView: View {
         }
     }
 
-    @ViewBuilder
     private var hudControls: some View {
-        if #available(macOS 26.0, *) {
-            GlassEffectContainer(spacing: 4) {
-                HStack(spacing: 4) {
-                    hudControlButton(symbol: "arrow.clockwise", help: "Refresh Now") {
-                        Task { await viewModel.refreshNow() }
-                    }
-                    hudControlButton(
-                        symbol: isCompact ? "rectangle.expand.vertical" : "rectangle.compress.vertical",
-                        help: isCompact ? "Expand HUD" : "Compact HUD"
-                    ) {
-                        viewModel.setFloatingWidgetCompact(!isCompact)
-                    }
-                    hudControlButton(symbol: "xmark", help: "Hide Floating HUD") {
-                        viewModel.isFloatingWidgetVisible = false
-                    }
-                }
+        HStack(spacing: 4) {
+            hudControlButton(symbol: "arrow.clockwise", help: "Refresh Now") {
+                Task { await viewModel.refreshNow() }
             }
-        } else {
-            HStack(spacing: 6) {
-                hudControlButton(symbol: "arrow.clockwise", help: "Refresh Now") {
-                    Task { await viewModel.refreshNow() }
-                }
-                hudControlButton(
-                    symbol: isCompact ? "rectangle.expand.vertical" : "rectangle.compress.vertical",
-                    help: isCompact ? "Expand HUD" : "Compact HUD"
-                ) {
-                    viewModel.setFloatingWidgetCompact(!isCompact)
-                }
-                hudControlButton(symbol: "xmark", help: "Hide Floating HUD") {
-                    viewModel.isFloatingWidgetVisible = false
-                }
+            hudControlButton(
+                symbol: isCompact ? "rectangle.expand.vertical" : "rectangle.compress.vertical",
+                help: isCompact ? "Expand HUD" : "Compact HUD"
+            ) {
+                viewModel.setFloatingWidgetCompact(!isCompact)
+            }
+            hudControlButton(symbol: "xmark", help: "Hide Floating HUD") {
+                viewModel.isFloatingWidgetVisible = false
             }
         }
     }
 
-    @ViewBuilder
     private func hudControlButton(symbol: String, help: String, action: @escaping () -> Void) -> some View {
-        if #available(macOS 26.0, *) {
-            Button(action: action) {
-                Image(systemName: symbol)
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 22, height: 22)
-            }
-            .buttonStyle(.plain)
-            .glassEffect(.regular.interactive(), in: Circle())
-            .help(help)
-        } else {
-            Button(action: action) {
-                Image(systemName: symbol)
-                    .font(.caption2.weight(.medium))
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .help(help)
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 22, height: 22)
+                .background(Circle().fill(Color.primary.opacity(0.08)))
         }
+        .buttonStyle(.plain)
+        .help(help)
     }
 
     // MARK: - Compact Mode (3 clean rows)
@@ -297,7 +253,7 @@ struct FloatingWidgetView: View {
                                     }
                                     Spacer(minLength: 2)
                                 } else {
-                                    MetricBar(fraction: frac, height: 5)
+                                    MetricBar(fraction: frac, height: 5, animated: false)
                                 }
 
                                 Text(Formatters.percent(frac * 100))
@@ -406,7 +362,8 @@ struct FloatingWidgetView: View {
                             MetricBar(
                                 fraction: used,
                                 tint: quota.status == .exhausted ? Theme.hotEnd : nil,
-                                height: 4
+                                height: 4,
+                                animated: false
                             )
                             .frame(width: 48)
 

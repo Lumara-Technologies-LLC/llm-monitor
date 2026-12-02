@@ -49,7 +49,12 @@ public final class URLSessionHTTPTransport: NSObject, HTTPTransport, URLSessionT
         configuration.urlCache = nil
         configuration.httpMaximumConnectionsPerHost = 4
 
-        self.session = URLSession(configuration: configuration)
+        let delegateQueue = OperationQueue()
+        delegateQueue.name = "com.lumaratechnologies.LLMMonitor.http"
+        delegateQueue.qualityOfService = .utility
+        delegateQueue.maxConcurrentOperationCount = 4
+
+        self.session = URLSession(configuration: configuration, delegate: nil, delegateQueue: delegateQueue)
         super.init()
     }
 

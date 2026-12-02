@@ -68,6 +68,13 @@ public struct SystemLocalHardwareReader: LocalHardwareReader {
 
     public init() {}
 
+    private struct StaticGPUInfo: Sendable {
+        let model: String
+        let coreCount: Int
+    }
+
+    private static let cachedStaticGPUInfo = OSAllocatedUnfairLock<StaticGPUInfo?>(initialState: nil)
+
     public func readGPU() throws -> IOKitGPUReading {
         guard let matching = IOServiceMatching("IOAccelerator") else {
             throw LocalHardwareReaderError.gpuServiceUnavailable
@@ -87,18 +94,45 @@ public struct SystemLocalHardwareReader: LocalHardwareReader {
             }
             defer { IOObjectRelease(service) }
 
-            var propertiesRef: Unmanaged<CFMutableDictionary>?
-            let propStatus = IORegistryEntryCreateCFProperties(service, &propertiesRef, kCFAllocatorDefault, 0)
-            guard propStatus == KERN_SUCCESS,
-                  let properties = propertiesRef?.takeRetainedValue() as? [String: Any] else {
+            guard let perfRef = IORegistryEntryCreateCFProperty(
+                service,
+                "PerformanceStatistics" as CFString,
+                kCFAllocatorDefault,
+                0
+            ) else {
+                continue
+            }
+            guard let perf = perfRef.takeRetainedValue() as? [String: Any] else {
                 continue
             }
 
-            let perf = properties["PerformanceStatistics"] as? [String: Any] ?? [:]
-            let model = Self.extractString(properties["model"])
-                ?? Self.cachedCPUBrandString
-                ?? "Apple Silicon GPU"
-            let coreCount = Self.extractInt(properties["gpu-core-count"]) ?? 0
+            let staticInfo: StaticGPUInfo
+            if let existing = Self.cachedStaticGPUInfo.withLock({ $0 }) {
+                staticInfo = existing
+            } else {
+                let modelProp = IORegistryEntryCreateCFProperty(
+                    service,
+                    "model" as CFString,
+                    kCFAllocatorDefault,
+                    0
+                )?.takeRetainedValue()
+                let coreProp = IORegistryEntryCreateCFProperty(
+                    service,
+                    "gpu-core-count" as CFString,
+                    kCFAllocatorDefault,
+                    0
+                )?.takeRetainedValue()
+
+                let resolved = StaticGPUInfo(
+                    model: Self.extractString(modelProp)
+                        ?? Self.cachedCPUBrandString
+                        ?? "Apple Silicon GPU",
+                    coreCount: Self.extractInt(coreProp) ?? 0
+                )
+                Self.cachedStaticGPUInfo.withLock { $0 = resolved }
+                staticInfo = resolved
+            }
+
             let deviceUtil = Self.extractDouble(perf["Device Utilization %"]) ?? 0
             let rendererUtil = Self.extractDouble(perf["Renderer Utilization %"])
             let tilerUtil = Self.extractDouble(perf["Tiler Utilization %"])
@@ -107,8 +141,8 @@ public struct SystemLocalHardwareReader: LocalHardwareReader {
             let recoveryCount = Self.extractInt(perf["recoveryCount"]) ?? 0
 
             return IOKitGPUReading(
-                model: model,
-                coreCount: coreCount,
+                model: staticInfo.model,
+                coreCount: staticInfo.coreCount,
                 deviceUtilizationPct: min(max(deviceUtil, 0), 100),
                 rendererUtilizationPct: rendererUtil.map { min(max($0, 0), 100) },
                 tilerUtilizationPct: tilerUtil.map { min(max($0, 0), 100) },

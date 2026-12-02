@@ -176,8 +176,11 @@ public final class MonitorViewModel {
         if isSystemPaused {
             return .paused
         }
-        if isFloatingWidgetVisible || isPopoverVisible || isDashboardWindowVisible {
+        if isPopoverVisible || isDashboardWindowVisible {
             return .active
+        }
+        if isFloatingWidgetVisible {
+            return .hudOnly
         }
         return .menuBarOnly
     }

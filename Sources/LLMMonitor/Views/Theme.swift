@@ -624,6 +624,7 @@ struct MetricBar: View {
     let fraction: Double
     var tint: Color? = nil
     var height: CGFloat = 6
+    var animated: Bool = true
 
     private var clamped: Double {
         min(max(fraction.isFinite ? fraction : 0, 0), 1)
@@ -651,7 +652,7 @@ struct MetricBar: View {
                         .frame(width: max(clamped > 0 ? max(height, 4) : 0, proxy.size.width * clamped))
                 }
             }
-            .animation(.easeOut(duration: 0.35), value: clamped)
+            .animation(animated ? .easeOut(duration: 0.35) : nil, value: clamped)
         }
         .frame(height: height)
     }
@@ -763,41 +764,23 @@ extension View {
     @ViewBuilder
     func liquidGlassSurface(cornerRadius: CGFloat = Theme.cornerRadius) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        if #available(macOS 26.0, *) {
-            self
-                .background(.thinMaterial, in: shape)
-                .overlay(
-                    shape.strokeBorder(
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(0.28),
-                                Color.primary.opacity(0.06)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 0.5
-                    )
+        self
+            .background(
+                shape.fill(Color(nsColor: .controlBackgroundColor).opacity(0.62))
+            )
+            .overlay(
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(0.22),
+                            Color.primary.opacity(0.06)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 0.75
                 )
-        } else {
-            self
-                .background(
-                    shape.fill(Color(nsColor: .controlBackgroundColor).opacity(0.72))
-                )
-                .overlay(
-                    shape.strokeBorder(
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(0.20),
-                                Color.primary.opacity(0.06)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 1
-                    )
-                )
-        }
+            )
     }
 
     @ViewBuilder
@@ -964,11 +947,11 @@ struct GPUCardTile: View {
         .padding(9)
         .background(
             RoundedRectangle(cornerRadius: Theme.smallCornerRadius, style: .continuous)
-                .fill(.ultraThinMaterial)
+                .fill(Color.primary.opacity(0.045))
         )
         .overlay(
             RoundedRectangle(cornerRadius: Theme.smallCornerRadius, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
         )
     }
 }

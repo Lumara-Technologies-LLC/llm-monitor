@@ -2,6 +2,7 @@ import Foundation
 
 public enum PollingActivityMode: Sendable, Equatable {
     case active
+    case hudOnly
     case menuBarOnly
     case paused
 }
@@ -30,6 +31,7 @@ private final class CustomHostsBox: @unchecked Sendable {
 public actor MonitorCoordinator {
     private static let maxUtilizationHistorySamples = 30
     private static let minimumPollIntervalSeconds: TimeInterval = 5.0
+    private static let hudOnlyMinIntervalSeconds: TimeInterval = 20.0
     private static let menuBarOnlyMinIntervalSeconds: TimeInterval = 30.0
     private static let resumeRefreshThresholdSeconds: TimeInterval = 5.0
 
@@ -113,7 +115,7 @@ public actor MonitorCoordinator {
             pollingTask = nil
         case .active:
             let needsImmediate: Bool
-            if previous == .paused || previous == .menuBarOnly {
+            if previous == .paused || previous == .menuBarOnly || previous == .hudOnly {
                 if let lastFullRefreshAt {
                     needsImmediate = Date().timeIntervalSince(lastFullRefreshAt) >= Self.resumeRefreshThresholdSeconds
                 } else {
@@ -122,6 +124,9 @@ public actor MonitorCoordinator {
             } else {
                 needsImmediate = false
             }
+            schedulePollingLoop(onSnapshot: handler, immediateRefresh: needsImmediate)
+        case .hudOnly:
+            let needsImmediate = (previous == .paused)
             schedulePollingLoop(onSnapshot: handler, immediateRefresh: needsImmediate)
         case .menuBarOnly:
             let needsImmediate = (previous == .paused)
@@ -134,6 +139,7 @@ public actor MonitorCoordinator {
         customHostsBox.update(activeConfig.customAllowedHosts())
         let now = Date()
         let includeDetailedCollectors = forceNodesRefresh || activityMode == .active || lastFullRefreshAt == nil
+        let includeCloudForHUD = includeDetailedCollectors || activityMode == .hudOnly
 
         enum ScopeResult: Sendable {
             case gpu(LocalGPUStatus, [SourceStatus])
@@ -155,8 +161,8 @@ public actor MonitorCoordinator {
             : lastSnapshot.sources.filter { $0.scope == .local && $0.id != "local-gpu" }
         var remoteTelemetry = RemoteTelemetry.empty
         var remoteSources: [SourceStatus] = []
-        var cloudTelemetry = includeDetailedCollectors ? CloudTelemetry.empty : lastSnapshot.cloud
-        var cloudSources: [SourceStatus] = includeDetailedCollectors
+        var cloudTelemetry = includeCloudForHUD ? CloudTelemetry.empty : lastSnapshot.cloud
+        var cloudSources: [SourceStatus] = includeCloudForHUD
             ? []
             : lastSnapshot.sources.filter { $0.scope == .cloud }
 
@@ -185,7 +191,7 @@ public actor MonitorCoordinator {
                 )
                 return .remote(remote, sources)
             }
-            if includeDetailedCollectors {
+            if includeCloudForHUD {
                 group.addTask {
                     let (cloud, sources) = await cloudCollector.collect(
                         config: activeConfig,
@@ -282,6 +288,12 @@ public actor MonitorCoordinator {
                 return min(max(clampedInterval * 2.0, 20.0), 300.0)
             }
             return clampedInterval
+        case .hudOnly:
+            let base = max(clampedInterval * 2.0, Self.hudOnlyMinIntervalSeconds)
+            if isLowPowerMode {
+                return min(max(base, 45.0), 300.0)
+            }
+            return min(base, 300.0)
         case .menuBarOnly, .paused:
             let base = max(clampedInterval, Self.menuBarOnlyMinIntervalSeconds)
             if isLowPowerMode {
@@ -296,7 +308,7 @@ public actor MonitorCoordinator {
         immediateRefresh: Bool
     ) {
         pollingTask?.cancel()
-        pollingTask = Task { [weak self] in
+        pollingTask = Task.detached(priority: .utility) { [weak self] in
             guard let self else { return }
 
             if immediateRefresh {

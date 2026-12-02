@@ -21,6 +21,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     private var lastCompactMode: Bool
     private var isStopped = false
     private var isUpdatingFrame = false
+    private var persistFrameWorkItem: DispatchWorkItem?
 
     init(viewModel: MonitorViewModel) {
         self.viewModel = viewModel
@@ -63,6 +64,8 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
 
     func stop() {
         isStopped = true
+        persistFrameWorkItem?.cancel()
+        persistFrameWorkItem = nil
         panel.orderOut(nil)
         panel.contentView = nil
     }
@@ -74,33 +77,21 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         hostingView.wantsLayer = true
         hostingView.layer?.backgroundColor = NSColor.clear.cgColor
 
-        if #available(macOS 26.0, *) {
-            let glassView = NSGlassEffectView(frame: NSRect(origin: .zero, size: frameSize))
-            glassView.style = .regular
-            glassView.cornerRadius = 20
-            glassView.contentView = hostingView
-            panel.contentView = glassView
-        } else {
-            let visualEffect = NSVisualEffectView(frame: NSRect(origin: .zero, size: frameSize))
-            visualEffect.material = .hudWindow
-            visualEffect.blendingMode = .behindWindow
-            visualEffect.state = .active
-            visualEffect.wantsLayer = true
-            visualEffect.layer?.cornerRadius = 15
-            visualEffect.layer?.masksToBounds = true
+        // Avoid continuous behind-window NSGlassEffectView / NSVisualEffectView refraction
+        // on an always-on-top floating panel, which forces WindowServer to recomposite every
+        // frame of underlying apps. Use a crisp low-cost translucent container instead.
+        let container = FloatingHUDContainerView(frame: NSRect(origin: .zero, size: frameSize))
+        hostingView.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(hostingView)
 
-            hostingView.translatesAutoresizingMaskIntoConstraints = false
-            visualEffect.addSubview(hostingView)
+        NSLayoutConstraint.activate([
+            hostingView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            hostingView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            hostingView.topAnchor.constraint(equalTo: container.topAnchor),
+            hostingView.bottomAnchor.constraint(equalTo: container.bottomAnchor)
+        ])
 
-            NSLayoutConstraint.activate([
-                hostingView.leadingAnchor.constraint(equalTo: visualEffect.leadingAnchor),
-                hostingView.trailingAnchor.constraint(equalTo: visualEffect.trailingAnchor),
-                hostingView.topAnchor.constraint(equalTo: visualEffect.topAnchor),
-                hostingView.bottomAnchor.constraint(equalTo: visualEffect.bottomAnchor)
-            ])
-
-            panel.contentView = visualEffect
-        }
+        panel.contentView = container
     }
 
     private func observeViewModel() {
@@ -170,12 +161,21 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
 
     func windowDidMove(_ notification: Notification) {
         guard !isUpdatingFrame else { return }
-        persistFrame(panel.frame)
+        schedulePersistFrame(panel.frame)
     }
 
     func windowDidResize(_ notification: Notification) {
         guard !isUpdatingFrame else { return }
-        persistFrame(panel.frame)
+        schedulePersistFrame(panel.frame)
+    }
+
+    private func schedulePersistFrame(_ frame: NSRect) {
+        persistFrameWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            self?.persistFrame(frame)
+        }
+        persistFrameWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: item)
     }
 
     private func persistFrame(_ frame: NSRect) {
@@ -242,6 +242,34 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         let clampedY = min(max(rect.origin.y, minY), maxY)
 
         return NSRect(x: clampedX, y: clampedY, width: width, height: height)
+    }
+}
+
+private final class FloatingHUDContainerView: NSView {
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.cornerRadius = 16
+        layer?.masksToBounds = true
+        layer?.borderWidth = 0.75
+        applyAppearanceColors()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyAppearanceColors()
+    }
+
+    private func applyAppearanceColors() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.92).cgColor
+            layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.55).cgColor
+        }
     }
 }
 
