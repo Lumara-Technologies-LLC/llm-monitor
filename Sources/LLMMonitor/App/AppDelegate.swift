@@ -3,14 +3,18 @@ import LLMMonitorCore
 import SwiftUI
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var viewModel: MonitorViewModel?
     private var statusBarController: StatusBarController?
     private var floatingPanelController: FloatingPanelController?
     private var dashboardWindow: NSWindow?
     private var settingsWindow: NSWindow?
-    private var wakeObserver: NSObjectProtocol?
+    private var workspaceObservers: [NSObjectProtocol] = []
+    private var distributedObservers: [NSObjectProtocol] = []
     private var wakeRefreshTask: Task<Void, Never>?
+    private var isScreenAsleep = false
+    private var isSystemAsleep = false
+    private var isScreenLocked = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let vm = MonitorViewModel()
@@ -31,15 +35,83 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         self.floatingPanelController = FloatingPanelController(viewModel: vm)
 
-        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didWakeNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.handleSystemWake()
+        let workspaceNC = NSWorkspace.shared.notificationCenter
+        workspaceObservers.append(
+            workspaceNC.addObserver(
+                forName: NSWorkspace.willSleepNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.isSystemAsleep = true
+                    self?.syncSystemPauseState()
+                }
             }
-        }
+        )
+        workspaceObservers.append(
+            workspaceNC.addObserver(
+                forName: NSWorkspace.didWakeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.isSystemAsleep = false
+                    self?.isScreenAsleep = false
+                    self?.syncSystemPauseState()
+                    self?.handleSystemWake()
+                }
+            }
+        )
+        workspaceObservers.append(
+            workspaceNC.addObserver(
+                forName: NSWorkspace.screensDidSleepNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.isScreenAsleep = true
+                    self?.syncSystemPauseState()
+                }
+            }
+        )
+        workspaceObservers.append(
+            workspaceNC.addObserver(
+                forName: NSWorkspace.screensDidWakeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.isScreenAsleep = false
+                    self?.syncSystemPauseState()
+                }
+            }
+        )
+
+        let distributedNC = DistributedNotificationCenter.default()
+        distributedObservers.append(
+            distributedNC.addObserver(
+                forName: Notification.Name("com.apple.screenIsLocked"),
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.isScreenLocked = true
+                    self?.syncSystemPauseState()
+                }
+            }
+        )
+        distributedObservers.append(
+            distributedNC.addObserver(
+                forName: Notification.Name("com.apple.screenIsUnlocked"),
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.isScreenLocked = false
+                    self?.syncSystemPauseState()
+                }
+            }
+        )
 
         vm.start()
     }
@@ -48,16 +120,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         wakeRefreshTask?.cancel()
         wakeRefreshTask = nil
 
-        if let wakeObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
-            self.wakeObserver = nil
+        let workspaceNC = NSWorkspace.shared.notificationCenter
+        for observer in workspaceObservers {
+            workspaceNC.removeObserver(observer)
         }
+        workspaceObservers.removeAll()
+
+        let distributedNC = DistributedNotificationCenter.default()
+        for observer in distributedObservers {
+            distributedNC.removeObserver(observer)
+        }
+        distributedObservers.removeAll()
 
         dashboardWindow?.close()
+        dashboardWindow = nil
         settingsWindow?.close()
+        settingsWindow = nil
         statusBarController?.stop()
         floatingPanelController?.stop()
         viewModel?.stop()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let closedWindow = notification.object as? NSWindow else { return }
+        if closedWindow === dashboardWindow {
+            dashboardWindow = nil
+            viewModel?.setDashboardWindowVisible(false)
+        } else if closedWindow === settingsWindow {
+            settingsWindow = nil
+        }
     }
 
     func openPopOutDashboard() {
@@ -66,6 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let existing = dashboardWindow {
             NSApp.activate()
             existing.makeKeyAndOrderFront(nil)
+            viewModel.setDashboardWindowVisible(true)
             return
         }
 
@@ -85,6 +177,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.title = "LLMMonitor"
         window.minSize = NSSize(width: 560, height: 640)
         window.isReleasedWhenClosed = false
+        window.delegate = self
         window.center()
 
         let rootView = DashboardView(
@@ -118,6 +211,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window.contentViewController = NSHostingController(rootView: rootView)
         }
         self.dashboardWindow = window
+        viewModel.setDashboardWindowVisible(true)
 
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
@@ -148,6 +242,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.title = "LLMMonitor Settings"
         window.minSize = NSSize(width: 660, height: 520)
         window.isReleasedWhenClosed = false
+        window.delegate = self
         window.center()
 
         let rootView = SettingsView(viewModel: viewModel)
@@ -179,12 +274,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.terminate(nil)
     }
 
+    private func syncSystemPauseState() {
+        let shouldPause = isScreenAsleep || isSystemAsleep || isScreenLocked
+        viewModel?.setSystemPaused(shouldPause)
+    }
+
     private func handleSystemWake() {
         wakeRefreshTask?.cancel()
         wakeRefreshTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(2))
             guard !Task.isCancelled else { return }
-            await self?.viewModel?.refreshNow()
+            guard let self, !self.isScreenLocked, !self.isScreenAsleep, !self.isSystemAsleep else { return }
+            await self.viewModel?.refreshNow()
         }
     }
 }

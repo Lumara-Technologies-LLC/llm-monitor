@@ -59,7 +59,7 @@ public struct AppConfig: Codable, Sendable, Equatable {
         fleetDashboardURL: String = "",
         customEndpoints: [CustomRemoteEndpoint] = []
     ) {
-        self.pollIntervalSeconds = pollIntervalSeconds.isFinite ? min(max(pollIntervalSeconds, 3.0), 300.0) : 10.0
+        self.pollIntervalSeconds = pollIntervalSeconds.isFinite ? min(max(pollIntervalSeconds, 5.0), 300.0) : 10.0
         self.requestTimeoutSeconds = requestTimeoutSeconds.isFinite ? min(max(requestTimeoutSeconds, 1.0), 15.0) : 3.0
         self.enableLocalGPU = enableLocalGPU
         self.enableLocalRuntimes = enableLocalRuntimes
@@ -76,7 +76,7 @@ public struct AppConfig: Codable, Sendable, Equatable {
 
     public func clamped() -> AppConfig {
         var copy = self
-        copy.pollIntervalSeconds = pollIntervalSeconds.isFinite ? min(max(pollIntervalSeconds, 3.0), 300.0) : 10.0
+        copy.pollIntervalSeconds = pollIntervalSeconds.isFinite ? min(max(pollIntervalSeconds, 5.0), 300.0) : 10.0
         copy.requestTimeoutSeconds = requestTimeoutSeconds.isFinite ? min(max(requestTimeoutSeconds, 1.0), 15.0) : 3.0
         return copy
     }

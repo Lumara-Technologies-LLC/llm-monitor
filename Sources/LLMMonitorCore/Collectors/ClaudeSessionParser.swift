@@ -38,7 +38,10 @@ private struct ParsedClaudeTurn: Sendable {
 private struct CachedFileTurns: Sendable {
     var mtime: Date?
     var size: UInt64?
-    var entries: [ParsedClaudeTurn]
+    var parsedByteOffset: UInt64
+    var lineCount: Int
+    var committedEntries: [ParsedClaudeTurn]
+    var allEntries: [ParsedClaudeTurn]
 }
 
 private struct RawClaudeLine: Decodable {
@@ -70,6 +73,8 @@ public actor ClaudeSessionParser {
     private let fileSystem: any FileSystemReading
     private let homeDirectory: String
     private var fileCache: [String: CachedFileTurns] = [:]
+    private let fractionalFormatter: ISO8601DateFormatter
+    private let standardFormatter: ISO8601DateFormatter
 
     public init(
         fileSystem: any FileSystemReading = LocalFileSystemReader(),
@@ -77,12 +82,26 @@ public actor ClaudeSessionParser {
     ) {
         self.fileSystem = fileSystem
         self.homeDirectory = homeDirectory
+
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        self.fractionalFormatter = fractional
+
+        let standard = ISO8601DateFormatter()
+        standard.formatOptions = [.withInternetDateTime]
+        self.standardFormatter = standard
     }
 
     public func parseUsage(now: Date = Date()) -> [ClaudeAggregatedModelUsage] {
         let projectsDir = URL(fileURLWithPath: homeDirectory, isDirectory: true)
             .appendingPathComponent(".claude/projects", isDirectory: true).path
         let allowedRoots: [String]? = (homeDirectory == NSHomeDirectory()) ? nil : [homeDirectory]
+        let isLocalFS = fileSystem is LocalFileSystemReader
+        let projectsDirAllowed = AllowlistPolicy.isAllowedFilePath(projectsDir, allowedRoots: allowedRoots)
+        guard projectsDirAllowed || !isLocalFS else {
+            fileCache.removeAll()
+            return []
+        }
 
         let allFiles = fileSystem.listFiles(
             inDirectory: projectsDir,
@@ -107,8 +126,10 @@ public actor ClaudeSessionParser {
         candidates.reserveCapacity(min(allFiles.count, Self.maxRecentFiles))
 
         for path in allFiles {
-            guard AllowlistPolicy.isAllowedFilePath(path, allowedRoots: allowedRoots) else {
-                continue
+            if !(isLocalFS && projectsDirAllowed) {
+                guard AllowlistPolicy.isAllowedFilePath(path, allowedRoots: allowedRoots) else {
+                    continue
+                }
             }
             let mtime = fileSystem.modificationDate(atPath: path)
             if let mtime, mtime < cutoff7d {
@@ -134,12 +155,6 @@ public actor ClaudeSessionParser {
         let activePaths = Set(candidates.map(\.path))
         fileCache = fileCache.filter { activePaths.contains($0.key) }
 
-        let fractionalFormatter = ISO8601DateFormatter()
-        fractionalFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-
-        let standardFormatter = ISO8601DateFormatter()
-        standardFormatter.formatOptions = [.withInternetDateTime]
-
         var deduplicatedTurns: [String: ParsedClaudeTurn] = [:]
 
         for candidate in candidates {
@@ -149,23 +164,113 @@ public actor ClaudeSessionParser {
                let size = candidate.size,
                cached.mtime == mtime,
                cached.size == size {
-                turns = cached.entries
-            } else {
-                guard let data = try? fileSystem.readData(atPath: candidate.path, maxBytes: nil) else {
-                    continue
+                turns = cached.allEntries
+            } else if let localFS = fileSystem as? LocalFileSystemReader,
+                      let cached = fileCache[candidate.path],
+                      let size = candidate.size,
+                      let cachedSize = cached.size,
+                      size > cachedSize,
+                      cached.parsedByteOffset > 0,
+                      cached.parsedByteOffset <= size,
+                      let deltaData = try? localFS.readData(atPath: candidate.path, fromOffset: cached.parsedByteOffset) {
+                // Append-only incremental parse: only decode newly written bytes.
+                let committedDelta: Data
+                let transientTail: Data
+                let nextOffset: UInt64
+                if deltaData.last == 0x0A {
+                    committedDelta = deltaData
+                    transientTail = Data()
+                    nextOffset = cached.parsedByteOffset + UInt64(deltaData.count)
+                } else if let lastNL = deltaData.lastIndex(of: 0x0A) {
+                    let splitEnd = deltaData.index(after: lastNL)
+                    committedDelta = Data(deltaData[..<splitEnd])
+                    transientTail = Data(deltaData[splitEnd...])
+                    nextOffset = cached.parsedByteOffset + UInt64(committedDelta.count)
+                } else {
+                    committedDelta = Data()
+                    transientTail = deltaData
+                    nextOffset = cached.parsedByteOffset
                 }
-                let parsed = parseFileData(
-                    data,
+
+                let (committedNewTurns, committedLines) = parseFileData(
+                    committedDelta,
                     filePath: candidate.path,
-                    fractionalFormatter: fractionalFormatter,
-                    standardFormatter: standardFormatter
+                    startingLineIndex: cached.lineCount,
+                    cutoff7d: cutoff7d
                 )
-                turns = parsed
+                let mergedCommitted = mergeTurns(cached.committedEntries, with: committedNewTurns, cutoff7d: cutoff7d)
+                let updatedLineCount = cached.lineCount + committedLines
+
+                if transientTail.isEmpty {
+                    turns = mergedCommitted
+                } else {
+                    let (tailTurns, _) = parseFileData(
+                        transientTail,
+                        filePath: candidate.path,
+                        startingLineIndex: updatedLineCount,
+                        cutoff7d: cutoff7d
+                    )
+                    turns = mergeTurns(mergedCommitted, with: tailTurns, cutoff7d: cutoff7d)
+                }
+
                 if candidate.mtime != nil || candidate.size != nil {
                     fileCache[candidate.path] = CachedFileTurns(
                         mtime: candidate.mtime,
                         size: candidate.size,
-                        entries: parsed
+                        parsedByteOffset: nextOffset,
+                        lineCount: updatedLineCount,
+                        committedEntries: mergedCommitted,
+                        allEntries: turns
+                    )
+                }
+            } else {
+                guard let data = try? fileSystem.readData(atPath: candidate.path, maxBytes: nil) else {
+                    continue
+                }
+                let committedOffset: UInt64
+                let committedData: Data
+                let transientTail: Data
+                if data.last == 0x0A {
+                    committedData = data
+                    transientTail = Data()
+                    committedOffset = UInt64(data.count)
+                } else if let lastNL = data.lastIndex(of: 0x0A) {
+                    let splitEnd = data.index(after: lastNL)
+                    committedData = Data(data[..<splitEnd])
+                    transientTail = Data(data[splitEnd...])
+                    committedOffset = UInt64(committedData.count)
+                } else {
+                    committedData = Data()
+                    transientTail = data
+                    committedOffset = 0
+                }
+
+                let (parsedCommitted, committedLines) = parseFileData(
+                    committedData,
+                    filePath: candidate.path,
+                    startingLineIndex: 0,
+                    cutoff7d: cutoff7d
+                )
+                if transientTail.isEmpty {
+                    turns = parsedCommitted
+                } else {
+                    let (tailTurns, _) = parseFileData(
+                        transientTail,
+                        filePath: candidate.path,
+                        startingLineIndex: committedLines,
+                        cutoff7d: cutoff7d
+                    )
+                    turns = mergeTurns(parsedCommitted, with: tailTurns, cutoff7d: cutoff7d)
+                }
+
+                if candidate.mtime != nil || candidate.size != nil {
+                    fileCache[candidate.path] = CachedFileTurns(
+                        mtime: candidate.mtime,
+                        size: candidate.size,
+                        parsedByteOffset: committedOffset,
+                        lineCount: committedLines,
+                        committedEntries: parsedCommitted,
+                        allEntries: turns
                     )
                 }
             }
@@ -218,18 +323,47 @@ public actor ClaudeSessionParser {
         }
     }
 
+    private func mergeTurns(
+        _ existing: [ParsedClaudeTurn],
+        with incoming: [ParsedClaudeTurn],
+        cutoff7d: Date
+    ) -> [ParsedClaudeTurn] {
+        var byKey: [String: ParsedClaudeTurn] = Dictionary(minimumCapacity: existing.count + incoming.count)
+        var orderedKeys: [String] = []
+        orderedKeys.reserveCapacity(existing.count + incoming.count)
+
+        for turn in existing where turn.timestamp >= cutoff7d {
+            if byKey[turn.dedupeKey] == nil {
+                orderedKeys.append(turn.dedupeKey)
+            }
+            byKey[turn.dedupeKey] = turn
+        }
+        for turn in incoming where turn.timestamp >= cutoff7d {
+            if let prev = byKey[turn.dedupeKey] {
+                if turn.timestamp >= prev.timestamp {
+                    byKey[turn.dedupeKey] = turn
+                }
+            } else {
+                orderedKeys.append(turn.dedupeKey)
+                byKey[turn.dedupeKey] = turn
+            }
+        }
+        return orderedKeys.compactMap { byKey[$0] }
+    }
+
     private func parseFileData(
         _ data: Data,
         filePath: String,
-        fractionalFormatter: ISO8601DateFormatter,
-        standardFormatter: ISO8601DateFormatter
-    ) -> [ParsedClaudeTurn] {
-        guard !data.isEmpty else { return [] }
+        startingLineIndex: Int,
+        cutoff7d: Date
+    ) -> (turns: [ParsedClaudeTurn], lineCount: Int) {
+        guard !data.isEmpty else { return ([], 0) }
 
         let decoder = JSONDecoder()
         var byDedupeKey: [String: ParsedClaudeTurn] = [:]
         var orderedKeys: [String] = []
-        var lineIndex = 0
+        var lineIndex = startingLineIndex
+        var parsedLines = 0
 
         var lineStart = data.startIndex
         while lineStart < data.endIndex {
@@ -240,6 +374,7 @@ public actor ClaudeSessionParser {
             }
             lineStart = (lineEnd < data.endIndex) ? data.index(after: lineEnd) : data.endIndex
             lineIndex += 1
+            parsedLines += 1
 
             guard !slice.isEmpty else { continue }
             guard let row = try? decoder.decode(RawClaudeLine.self, from: Data(slice)) else {
@@ -254,11 +389,8 @@ public actor ClaudeSessionParser {
                   model != "<synthetic>",
                   let usage = message.usage,
                   let timestampRaw = row.timestamp,
-                  let timestamp = parseISO8601(
-                    timestampRaw,
-                    fractionalFormatter: fractionalFormatter,
-                    standardFormatter: standardFormatter
-                  ) else {
+                  let timestamp = parseISO8601(timestampRaw),
+                  timestamp >= cutoff7d else {
                 continue
             }
 
@@ -289,14 +421,10 @@ public actor ClaudeSessionParser {
             byDedupeKey[dedupeKey] = turn
         }
 
-        return orderedKeys.compactMap { byDedupeKey[$0] }
+        return (orderedKeys.compactMap { byDedupeKey[$0] }, parsedLines)
     }
 
-    private func parseISO8601(
-        _ raw: String,
-        fractionalFormatter: ISO8601DateFormatter,
-        standardFormatter: ISO8601DateFormatter
-    ) -> Date? {
+    private func parseISO8601(_ raw: String) -> Date? {
         if let date = fractionalFormatter.date(from: raw) {
             return date
         }

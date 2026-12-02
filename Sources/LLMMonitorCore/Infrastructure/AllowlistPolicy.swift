@@ -56,6 +56,10 @@ public enum AllowlistPolicy: Sendable {
         "~/.config/opencode/opencode.json"
     ]
 
+    private static let canonicalDefaultTelemetryRoots: [String] = defaultTelemetryRootTemplates.map {
+        canonicalFilePath($0)
+    }
+
     public static func normalizedHost(from url: URL) -> String? {
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
               let rawHost = components.host else {
@@ -171,27 +175,66 @@ public enum AllowlistPolicy: Sendable {
         return cloudAPIHosts.contains(normalized)
     }
 
+    public static func isForbiddenComponentName(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        if lower == "vaults" {
+            return true
+        }
+        if lower == ".env" || lower.hasPrefix(".env.") {
+            return true
+        }
+        if lower == "auth.json"
+            || lower == ".credentials.json"
+            || lower == ".anthropic_oauth.json"
+            || lower == "api-key" {
+            return true
+        }
+        if lower.hasSuffix(".key") || lower.hasSuffix(".pem") {
+            return true
+        }
+        return false
+    }
+
     public static func isForbiddenPath(_ path: String) -> Bool {
         let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return true }
 
         let expanded = (trimmed as NSString).expandingTildeInPath
-        let standardizedURL = URL(fileURLWithPath: expanded).standardizedFileURL
-        let resolvedURL = URL(fileURLWithPath: expanded).resolvingSymlinksInPath().standardizedFileURL
+        let standardized = (expanded as NSString).standardizingPath
+        if isLexicallyForbiddenPath(standardized) {
+            return true
+        }
 
-        return isForbiddenURLComponents(standardizedURL) || isForbiddenURLComponents(resolvedURL)
+        let resolved = canonicalFilePath(expanded)
+        if resolved != standardized && isLexicallyForbiddenPath(resolved) {
+            return true
+        }
+        return false
     }
 
     public static func isAllowedFilePath(_ path: String, allowedRoots: [String]? = nil) -> Bool {
-        guard !isForbiddenPath(path) else {
+        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+
+        let expanded = (trimmed as NSString).expandingTildeInPath
+        let standardized = (expanded as NSString).standardizingPath
+        guard !isLexicallyForbiddenPath(standardized) else {
             return false
         }
 
-        let canonicalPath = canonicalFilePath(path)
-        let roots = allowedRoots ?? defaultTelemetryRootTemplates
+        let canonicalPath = canonicalFilePath(expanded)
+        if canonicalPath != standardized && isLexicallyForbiddenPath(canonicalPath) {
+            return false
+        }
 
-        for root in roots {
-            let canonicalRoot = canonicalFilePath(root)
+        let canonicalRoots: [String]
+        if let allowedRoots {
+            canonicalRoots = allowedRoots.map { canonicalFilePath($0) }
+        } else {
+            canonicalRoots = canonicalDefaultTelemetryRoots
+        }
+
+        for canonicalRoot in canonicalRoots {
             if canonicalPath == canonicalRoot {
                 return true
             }
@@ -203,12 +246,17 @@ public enum AllowlistPolicy: Sendable {
         return false
     }
 
-    private static func isForbiddenURLComponents(_ url: URL) -> Bool {
-        let components = url.pathComponents.map { $0.lowercased() }
-        if components.contains("vaults") {
-            return true
+    private static func isLexicallyForbiddenPath(_ standardizedPath: String) -> Bool {
+        guard !standardizedPath.isEmpty else { return true }
+        var lastPart: Substring = ""
+        for part in standardizedPath.split(separator: "/") {
+            if part.caseInsensitiveCompare("vaults") == .orderedSame {
+                return true
+            }
+            lastPart = part
         }
-        let fileName = url.lastPathComponent.lowercased()
+        guard !lastPart.isEmpty else { return false }
+        let fileName = lastPart.lowercased()
         if fileName == ".env" || fileName.hasPrefix(".env.") {
             return true
         }
@@ -226,7 +274,14 @@ public enum AllowlistPolicy: Sendable {
 
     private static func canonicalFilePath(_ path: String) -> String {
         let expanded = (path as NSString).expandingTildeInPath
-        return URL(fileURLWithPath: expanded).resolvingSymlinksInPath().standardizedFileURL.path
+        if let cResolved = Darwin.realpath(expanded, nil) {
+            defer { Darwin.free(cResolved) }
+            return String(cString: cResolved)
+        }
+        return URL(fileURLWithPath: expanded, isDirectory: false)
+            .resolvingSymlinksInPath()
+            .standardizedFileURL
+            .path
     }
 
     private static func isBlockedMetadataHost(_ host: String) -> Bool {

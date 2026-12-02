@@ -52,18 +52,36 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         panel.minSize = NSSize(width: 280, height: 116)
         panel.maxSize = NSSize(width: 560, height: 520)
 
+        self.panel = panel
+
+        super.init()
+
+        panel.delegate = self
+        syncState()
+        observeViewModel()
+    }
+
+    func stop() {
+        isStopped = true
+        panel.orderOut(nil)
+        panel.contentView = nil
+    }
+
+    private func attachContentViewIfNeeded() {
+        guard panel.contentView == nil else { return }
+        let frameSize = panel.frame.size
         let hostingView = NSHostingView(rootView: FloatingWidgetView(viewModel: viewModel))
         hostingView.wantsLayer = true
         hostingView.layer?.backgroundColor = NSColor.clear.cgColor
 
         if #available(macOS 26.0, *) {
-            let glassView = NSGlassEffectView(frame: NSRect(origin: .zero, size: initialFrame.size))
+            let glassView = NSGlassEffectView(frame: NSRect(origin: .zero, size: frameSize))
             glassView.style = .regular
             glassView.cornerRadius = 20
             glassView.contentView = hostingView
             panel.contentView = glassView
         } else {
-            let visualEffect = NSVisualEffectView(frame: NSRect(origin: .zero, size: initialFrame.size))
+            let visualEffect = NSVisualEffectView(frame: NSRect(origin: .zero, size: frameSize))
             visualEffect.material = .hudWindow
             visualEffect.blendingMode = .behindWindow
             visualEffect.state = .active
@@ -83,18 +101,6 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
 
             panel.contentView = visualEffect
         }
-        self.panel = panel
-
-        super.init()
-
-        panel.delegate = self
-        syncState()
-        observeViewModel()
-    }
-
-    func stop() {
-        isStopped = true
-        panel.orderOut(nil)
     }
 
     private func observeViewModel() {
@@ -118,6 +124,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         }
 
         if viewModel.isFloatingWidgetVisible {
+            attachContentViewIfNeeded()
             let clamped = Self.clampFrame(panel.frame, visibleFrames: NSScreen.screens.map(\.visibleFrame))
             if clamped != panel.frame {
                 isUpdatingFrame = true
@@ -127,8 +134,13 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
             if !panel.isVisible {
                 panel.orderFrontRegardless()
             }
-        } else if panel.isVisible {
-            panel.orderOut(nil)
+        } else {
+            if panel.isVisible {
+                panel.orderOut(nil)
+            }
+            if panel.contentView != nil {
+                panel.contentView = nil
+            }
         }
     }
 

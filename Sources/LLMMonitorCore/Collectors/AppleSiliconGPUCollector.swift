@@ -174,6 +174,43 @@ public struct SystemLocalHardwareReader: LocalHardwareReader {
         return Self.classifyAndGroupProcesses(rawEntries)
     }
 
+    @inline(__always)
+    private static func utf8Contains(_ haystack: String, _ needle: String) -> Bool {
+        let h = Array(haystack.utf8)
+        let n = Array(needle.utf8)
+        let nCount = n.count
+        guard nCount > 0 else { return true }
+        guard h.count >= nCount else { return false }
+        let first = n[0]
+        let limit = h.count - nCount
+        var i = 0
+        while i <= limit {
+            if h[i] == first {
+                var match = true
+                var j = 1
+                while j < nCount {
+                    if h[i + j] != n[j] {
+                        match = false
+                        break
+                    }
+                    j += 1
+                }
+                if match { return true }
+            }
+            i += 1
+        }
+        return false
+    }
+
+    private static func fastLastPathComponent(_ path: String) -> String {
+        guard !path.isEmpty else { return "" }
+        let trimmed = path.hasSuffix("/") ? path.dropLast() : path[...]
+        guard let slashIdx = trimmed.lastIndex(of: "/") else {
+            return String(trimmed)
+        }
+        return String(trimmed[trimmed.index(after: slashIdx)...])
+    }
+
     static func classifyAndGroupProcesses(_ entries: [RawProcessEntry]) -> [LocalProcessInfo] {
         var runtimes: [LocalProcessInfo] = []
         var groupedAgents: [String: [RawProcessEntry]] = [:]
@@ -182,14 +219,17 @@ public struct SystemLocalHardwareReader: LocalHardwareReader {
             let command = entry.path.isEmpty ? entry.name : entry.path
             guard !command.isEmpty else { continue }
 
-            if isExcludedProcess(name: entry.name, path: entry.path) {
+            let lowerName = entry.name.lowercased()
+            let lowerPath = entry.path.lowercased()
+            let rawLastComponent = fastLastPathComponent(entry.path)
+            let lastComponent = rawLastComponent.lowercased()
+
+            if isExcludedProcess(lowerName: lowerName, lastComponent: lastComponent, lowerPath: lowerPath) {
                 continue
             }
 
-            if matchesKnownRuntimeProcess(name: entry.name, path: entry.path) {
-                let displayName = entry.name.isEmpty
-                    ? URL(fileURLWithPath: entry.path).lastPathComponent
-                    : entry.name
+            if matchesKnownRuntimeProcess(lowerName: lowerName, lastComponent: lastComponent, lowerPath: lowerPath) {
+                let displayName = entry.name.isEmpty ? rawLastComponent : entry.name
                 runtimes.append(
                     LocalProcessInfo(
                         id: entry.pid,
@@ -199,7 +239,7 @@ public struct SystemLocalHardwareReader: LocalHardwareReader {
                         instanceCount: 1
                     )
                 )
-            } else if let agentName = normalizedAgentName(name: entry.name, path: entry.path) {
+            } else if let agentName = normalizedAgentName(lowerName: lowerName, lastComponent: lastComponent, lowerPath: lowerPath) {
                 groupedAgents[agentName, default: []].append(entry)
             }
         }
@@ -230,10 +270,7 @@ public struct SystemLocalHardwareReader: LocalHardwareReader {
         }
     }
 
-    private static func isExcludedProcess(name: String, path: String) -> Bool {
-        let lowerName = name.lowercased()
-        let lastComponent = URL(fileURLWithPath: path).lastPathComponent.lowercased()
-        let lowerPath = path.lowercased()
+    private static func isExcludedProcess(lowerName: String, lastComponent: String, lowerPath: String) -> Bool {
 
         let excludedNames: Set<String> = [
             "llmmonitor",
@@ -246,22 +283,19 @@ public struct SystemLocalHardwareReader: LocalHardwareReader {
         if excludedNames.contains(lowerName) || excludedNames.contains(lastComponent) {
             return true
         }
-        if lowerPath.contains("/llmmonitor.app/") {
+        if utf8Contains(lowerPath, "/llmmonitor.app/") {
             return true
         }
         if lowerPath.hasPrefix("/system/library/") {
             return true
         }
-        for excluded in excludedNames where lowerPath.contains("/\(excluded)") {
+        for excluded in excludedNames where utf8Contains(lowerPath, "/\(excluded)") {
             return true
         }
         return false
     }
 
-    private static func matchesKnownRuntimeProcess(name: String, path: String) -> Bool {
-        let lowerName = name.lowercased()
-        let lastComponent = URL(fileURLWithPath: path).lastPathComponent.lowercased()
-        let lowerPath = path.lowercased()
+    private static func matchesKnownRuntimeProcess(lowerName: String, lastComponent: String, lowerPath: String) -> Bool {
 
         let runtimeTokens = [
             "ollama",
@@ -276,7 +310,7 @@ public struct SystemLocalHardwareReader: LocalHardwareReader {
         ]
 
         for token in runtimeTokens {
-            if lowerName.contains(token) || lastComponent.contains(token) {
+            if utf8Contains(lowerName, token) || utf8Contains(lastComponent, token) {
                 return true
             }
         }
@@ -285,25 +319,22 @@ public struct SystemLocalHardwareReader: LocalHardwareReader {
             || lowerName.hasPrefix("tabby")
             || lastComponent == "tabby"
             || lastComponent.hasPrefix("tabby")
-            || lowerPath.contains("tabbyapi") {
+            || utf8Contains(lowerPath, "tabbyapi") {
             return true
         }
 
-        if lowerPath.contains("/lm studio.app/")
-            || lowerPath.contains("/ollama.app/")
-            || lowerPath.contains("mlx_lm") {
+        if utf8Contains(lowerPath, "/lm studio.app/")
+            || utf8Contains(lowerPath, "/ollama.app/")
+            || utf8Contains(lowerPath, "mlx_lm") {
             return true
         }
 
         return false
     }
 
-    private static func normalizedAgentName(name: String, path: String) -> String? {
-        let lowerName = name.lowercased()
-        let lastComponent = URL(fileURLWithPath: path).lastPathComponent.lowercased()
-        let lowerPath = path.lowercased()
+    private static func normalizedAgentName(lowerName: String, lastComponent: String, lowerPath: String) -> String? {
 
-        if lowerPath.contains("/cursor.app/")
+        if utf8Contains(lowerPath, "/cursor.app/")
             || lowerName == "cursor"
             || lowerName.hasPrefix("cursor ")
             || lowerName.hasPrefix("cursor-")
@@ -313,16 +344,16 @@ public struct SystemLocalHardwareReader: LocalHardwareReader {
             return "Cursor"
         }
 
-        if lowerPath.contains("/codex.app/")
-            || lowerPath.contains("/chatgpt.app/")
-            || lowerName.contains("codex")
-            || lastComponent.contains("codex")
-            || lowerName.contains("chatgpt")
-            || lastComponent.contains("chatgpt") {
+        if utf8Contains(lowerPath, "/codex.app/")
+            || utf8Contains(lowerPath, "/chatgpt.app/")
+            || utf8Contains(lowerName, "codex")
+            || utf8Contains(lastComponent, "codex")
+            || utf8Contains(lowerName, "chatgpt")
+            || utf8Contains(lastComponent, "chatgpt") {
             return "Codex / ChatGPT"
         }
 
-        if lowerPath.contains("/claude.app/")
+        if utf8Contains(lowerPath, "/claude.app/")
             || lowerName == "claude"
             || lowerName.hasPrefix("claude ")
             || lowerName.hasPrefix("claude-")
@@ -332,8 +363,8 @@ public struct SystemLocalHardwareReader: LocalHardwareReader {
             return "Claude"
         }
 
-        if lowerPath.contains("/hermes.app/")
-            || lowerPath.contains("/hermes-agent/")
+        if utf8Contains(lowerPath, "/hermes.app/")
+            || utf8Contains(lowerPath, "/hermes-agent/")
             || lowerName == "hermes"
             || lowerName.hasPrefix("hermes ")
             || lowerName.hasPrefix("hermes-")
@@ -354,15 +385,15 @@ public struct SystemLocalHardwareReader: LocalHardwareReader {
             return "OMP"
         }
 
-        if lowerPath.contains("/opencode.app/")
-            || lowerName.contains("opencode")
-            || lastComponent.contains("opencode") {
+        if utf8Contains(lowerPath, "/opencode.app/")
+            || utf8Contains(lowerName, "opencode")
+            || utf8Contains(lastComponent, "opencode") {
             return "OpenCode"
         }
 
-        if lowerPath.contains("/antigravity.app/")
-            || lowerName.contains("antigravity")
-            || lastComponent.contains("antigravity") {
+        if utf8Contains(lowerPath, "/antigravity.app/")
+            || utf8Contains(lowerName, "antigravity")
+            || utf8Contains(lastComponent, "antigravity") {
             return "Antigravity"
         }
 
@@ -372,9 +403,9 @@ public struct SystemLocalHardwareReader: LocalHardwareReader {
     private static func preferredRepresentative(in group: [RawProcessEntry]) -> RawProcessEntry? {
         func isHelper(_ entry: RawProcessEntry) -> Bool {
             let lowerName = entry.name.lowercased()
-            let lastComponent = URL(fileURLWithPath: entry.path).lastPathComponent.lowercased()
+            let lastComponent = fastLastPathComponent(entry.path).lowercased()
             let helperTokens = ["helper", "renderer", "gpu", "plugin", "crashpad"]
-            return helperTokens.contains { lowerName.contains($0) || lastComponent.contains($0) }
+            return helperTokens.contains { utf8Contains(lowerName, $0) || utf8Contains(lastComponent, $0) }
         }
 
         return group.min { lhs, rhs in

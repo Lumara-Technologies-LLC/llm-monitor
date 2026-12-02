@@ -12,7 +12,11 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
 
     private let statusItem: NSStatusItem
     private let popover: NSPopover
+    private let cachedIcon: NSImage?
+    private let statusFont: NSFont
     private var isStopped = false
+    private var lastRenderedTitle: String?
+    private var lastRenderedCritical: Bool?
 
     init(
         viewModel: MonitorViewModel,
@@ -26,6 +30,16 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         self.onQuit = onQuit
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         self.popover = NSPopover()
+        self.statusFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+
+        if let baseImage = NSImage(systemSymbolName: "cpu.fill", accessibilityDescription: "LLMMonitor") {
+            let symbolConfig = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
+            let configured = baseImage.withSymbolConfiguration(symbolConfig) ?? baseImage
+            configured.isTemplate = true
+            self.cachedIcon = configured
+        } else {
+            self.cachedIcon = nil
+        }
 
         super.init()
 
@@ -37,12 +51,15 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     func stop() {
         isStopped = true
         popover.performClose(nil)
+        popover.contentViewController = nil
+        viewModel.setPopoverVisible(false)
     }
 
     private func configureStatusItem() {
         statusItem.isVisible = true
         guard let button = statusItem.button else { return }
         button.imagePosition = .imageLeading
+        button.image = cachedIcon
         button.target = self
         button.action = #selector(handleStatusItemClick(_:))
         button.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -54,7 +71,9 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         popover.behavior = .transient
         popover.animates = true
         popover.delegate = self
+    }
 
+    private func makePopoverContentViewController() -> NSViewController {
         let rootView = DashboardView(
             viewModel: viewModel,
             onOpenSettings: { [weak self] in
@@ -71,15 +90,13 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
             },
             isPopOutWindow: false
         )
-        popover.contentViewController = NSHostingController(rootView: rootView)
+        return NSHostingController(rootView: rootView)
     }
 
     private func observeViewModel() {
         guard !isStopped else { return }
         withObservationTracking {
             _ = viewModel.snapshot
-            _ = viewModel.isRefreshing
-            _ = viewModel.isFloatingWidgetVisible
             updateButtonAppearance()
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
@@ -92,20 +109,8 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         guard let button = statusItem.button else { return }
         let snapshot = viewModel.snapshot
 
-        let symbolName = "cpu.fill"
-        if let baseImage = NSImage(systemSymbolName: symbolName, accessibilityDescription: "LLMMonitor") {
-            let symbolConfig = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
-            let configured = baseImage.withSymbolConfiguration(symbolConfig) ?? baseImage
-            configured.isTemplate = true
-            button.image = configured
-        }
-
         let isCriticalThermal = snapshot.local.gpu.thermalState == .critical || snapshot.remote.maxTempC >= 88
-        if snapshot.overallHealth == .offline || isCriticalThermal {
-            button.contentTintColor = .systemRed
-        } else {
-            button.contentTintColor = nil
-        }
+        let isCritical = snapshot.overallHealth == .offline || isCriticalThermal
 
         let fleetGPUs = snapshot.remote.totalGPUs
         let titleText: String
@@ -122,11 +127,23 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
             titleText = "--%"
         }
 
-        let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-        button.attributedTitle = NSAttributedString(
-            string: " " + titleText,
-            attributes: [.font: font]
-        )
+        if lastRenderedCritical != isCritical {
+            lastRenderedCritical = isCritical
+            button.contentTintColor = isCritical ? .systemRed : nil
+        }
+
+        if lastRenderedTitle != titleText {
+            lastRenderedTitle = titleText
+            button.attributedTitle = NSAttributedString(
+                string: " " + titleText,
+                attributes: [.font: statusFont]
+            )
+        }
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        popover.contentViewController = nil
+        viewModel.setPopoverVisible(false)
     }
 
     @objc
@@ -146,6 +163,10 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         if popover.isShown {
             popover.performClose(nil)
         } else {
+            if popover.contentViewController == nil {
+                popover.contentViewController = makePopoverContentViewController()
+            }
+            viewModel.setPopoverVisible(true)
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
         }

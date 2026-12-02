@@ -48,11 +48,77 @@ public actor CloudUsageCollector: TelemetryCollector {
         ("opencode", "OpenCode Go", URL(string: "https://opencode.ai")!)
     ]
 
+    private static let localCloudMinIntervalSeconds: TimeInterval = 30.0
+    private static let reachabilityMinIntervalSeconds: TimeInterval = 120.0
+    private static let sourceCacheTTLSeconds: TimeInterval = 60.0
+
+    private struct FileSignature: Equatable, Sendable {
+        var mtime: Date?
+        var size: UInt64?
+        var walMtime: Date?
+        var walSize: UInt64?
+    }
+
+    private struct CachedOMPResult {
+        var signature: FileSignature
+        var cachedAt: Date
+        var quotas: [CloudQuotaWindow]
+        var models: [CloudModelUsageSummary]
+        var status: SourceStatus
+    }
+
+    private struct CachedBridgeResult {
+        var usageSignature: FileSignature?
+        var ledgerSignature: FileSignature?
+        var cachedAt: Date
+        var quotas: [CloudQuotaWindow]
+        var models: [CloudModelUsageSummary]
+        var status: SourceStatus
+    }
+
+    private struct CachedModelsResult {
+        var signature: FileSignature
+        var cachedAt: Date
+        var models: [CloudModelUsageSummary]
+        var status: SourceStatus
+    }
+
+    private struct CachedCodexResult {
+        var signatures: [String: FileSignature]
+        var cachedAt: Date
+        var quotas: [CloudQuotaWindow]
+        var models: [CloudModelUsageSummary]
+        var status: SourceStatus
+    }
+
+    private struct CachedReachability {
+        var probedAt: Date
+        var results: [String: (displayName: String, health: SourceHealth, latencyMs: Double?)]
+        var status: SourceStatus
+    }
+
+    private struct CachedCloudSnapshot {
+        var collectedAt: Date
+        var reachabilityEnabled: Bool
+        var telemetry: CloudTelemetry
+        var statuses: [SourceStatus]
+    }
+
     private let transport: any HTTPTransport
     private let sqlite: any SQLiteQuerying
     private let fileSystem: any FileSystemReading
     private let homeDirectory: String
     private let claudeSessionParser: ClaudeSessionParser
+    private let fractionalFormatter: ISO8601DateFormatter
+    private let standardFormatter: ISO8601DateFormatter
+
+    private var cachedSnapshot: CachedCloudSnapshot?
+    private var cachedReachability: CachedReachability?
+    private var cachedOMP: CachedOMPResult?
+    private var cachedBridge: CachedBridgeResult?
+    private var cachedHermes: CachedModelsResult?
+    private var cachedOpenCode: CachedModelsResult?
+    private var cachedCodex: CachedCodexResult?
 
     public init(
         transport: any HTTPTransport = URLSessionHTTPTransport(),
@@ -68,10 +134,26 @@ public actor CloudUsageCollector: TelemetryCollector {
             fileSystem: fileSystem,
             homeDirectory: homeDirectory
         )
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        self.fractionalFormatter = fractional
+
+        let standard = ISO8601DateFormatter()
+        standard.formatOptions = [.withInternetDateTime]
+        self.standardFormatter = standard
     }
 
     public func collect(config: AppConfig, now: Date = Date()) async -> (CloudTelemetry, [SourceStatus]) {
+        await collect(config: config, now: now, forceRefresh: true)
+    }
+
+    public func collect(
+        config: AppConfig,
+        now: Date = Date(),
+        forceRefresh: Bool
+    ) async -> (CloudTelemetry, [SourceStatus]) {
         guard config.enableCloudUsage else {
+            cachedSnapshot = nil
             let disabledStatus = SourceStatus(
                 id: "cloud-usage",
                 name: "Cloud Usage",
@@ -80,6 +162,14 @@ public actor CloudUsageCollector: TelemetryCollector {
                 message: "Disabled in settings"
             )
             return (.empty, [disabledStatus])
+        }
+
+        if !forceRefresh,
+           let cached = cachedSnapshot,
+           cached.reachabilityEnabled == config.enableCloudReachabilityProbe,
+           now.timeIntervalSince(cached.collectedAt) >= 0,
+           now.timeIntervalSince(cached.collectedAt) < Self.localCloudMinIntervalSeconds {
+            return (cached.telemetry, cached.statuses)
         }
 
         let allowedRoots: [String]? = (homeDirectory == NSHomeDirectory()) ? nil : [homeDirectory]
@@ -113,13 +203,27 @@ public actor CloudUsageCollector: TelemetryCollector {
         let codexResult = collectCodexSessions(now: now, allowedRoots: allowedRoots)
         statuses.append(codexResult.status)
 
-        // 8. Passive Cloud Reachability
+        // 8. Passive Cloud Reachability (throttled to 120s on background polls)
         let reachability: [String: (displayName: String, health: SourceHealth, latencyMs: Double?)]
         if config.enableCloudReachabilityProbe {
-            let probeOutput = await probeCloudReachability(timeout: config.requestTimeoutSeconds, now: now)
-            reachability = probeOutput.results
-            statuses.append(probeOutput.status)
+            if !forceRefresh,
+               let cached = cachedReachability,
+               now.timeIntervalSince(cached.probedAt) >= 0,
+               now.timeIntervalSince(cached.probedAt) < Self.reachabilityMinIntervalSeconds {
+                reachability = cached.results
+                statuses.append(cached.status)
+            } else {
+                let probeOutput = await probeCloudReachability(timeout: config.requestTimeoutSeconds, now: now)
+                reachability = probeOutput.results
+                statuses.append(probeOutput.status)
+                cachedReachability = CachedReachability(
+                    probedAt: now,
+                    results: probeOutput.results,
+                    status: probeOutput.status
+                )
+            }
         } else {
+            cachedReachability = nil
             reachability = [:]
             statuses.append(SourceStatus(
                 id: "cloud-reachability",
@@ -192,6 +296,13 @@ public actor CloudUsageCollector: TelemetryCollector {
             totalEstimatedCostUSD7d: totalEstimatedCostUSD7d
         )
 
+        cachedSnapshot = CachedCloudSnapshot(
+            collectedAt: now,
+            reachabilityEnabled: config.enableCloudReachabilityProbe,
+            telemetry: telemetry,
+            statuses: statuses
+        )
+
         return (telemetry, statuses)
     }
 
@@ -219,6 +330,7 @@ public actor CloudUsageCollector: TelemetryCollector {
         let dbPath = homePath(".omp/agent/agent.db")
         guard AllowlistPolicy.isAllowedFilePath(dbPath, allowedRoots: allowedRoots),
               fileSystem.fileExists(atPath: dbPath) else {
+            cachedOMP = nil
             return ([], [], SourceStatus(
                 id: "cloud-omp-db",
                 name: "OMP Telemetry DB",
@@ -226,6 +338,15 @@ public actor CloudUsageCollector: TelemetryCollector {
                 health: .unconfigured,
                 message: "agent.db not found"
             ))
+        }
+
+        let isLocalFS = fileSystem is LocalFileSystemReader
+        let dbSig: FileSignature? = isLocalFS ? fileSignature(atPath: dbPath, includeWAL: true) : nil
+        if let dbSig,
+           let cached = cachedOMP,
+           cached.signature == dbSig,
+           isCacheFresh(cached.cachedAt, now: now) {
+            return (cached.quotas, cached.models, cached.status)
         }
 
         var quotas: [CloudQuotaWindow] = []
@@ -364,6 +485,15 @@ public actor CloudUsageCollector: TelemetryCollector {
             )
         }
 
+        if let dbSig {
+            cachedOMP = CachedOMPResult(
+                signature: dbSig,
+                cachedAt: now,
+                quotas: quotas,
+                models: models,
+                status: status
+            )
+        }
         return (quotas, models, status)
     }
 
@@ -400,6 +530,7 @@ public actor CloudUsageCollector: TelemetryCollector {
         let hasLedger = AllowlistPolicy.isAllowedFilePath(ledgerPath, allowedRoots: allowedRoots) && fileSystem.fileExists(atPath: ledgerPath)
 
         guard hasUsage || hasLedger else {
+            cachedBridge = nil
             return ([], [], SourceStatus(
                 id: "cloud-bridge",
                 name: "Claude Bridge",
@@ -407,6 +538,17 @@ public actor CloudUsageCollector: TelemetryCollector {
                 health: .unconfigured,
                 message: "Claude Bridge files not found"
             ))
+        }
+
+        let isLocalFS = fileSystem is LocalFileSystemReader
+        let usageSig: FileSignature? = (isLocalFS && hasUsage) ? fileSignature(atPath: usagePath) : nil
+        let ledgerSig: FileSignature? = (isLocalFS && hasLedger) ? fileSignature(atPath: ledgerPath) : nil
+        if isLocalFS,
+           let cached = cachedBridge,
+           cached.usageSignature == usageSig,
+           cached.ledgerSignature == ledgerSig,
+           isCacheFresh(cached.cachedAt, now: now) {
+            return (cached.quotas, cached.models, cached.status)
         }
 
         var quotas: [CloudQuotaWindow] = []
@@ -532,6 +674,16 @@ public actor CloudUsageCollector: TelemetryCollector {
             )
         }
 
+        if isLocalFS {
+            cachedBridge = CachedBridgeResult(
+                usageSignature: usageSig,
+                ledgerSignature: ledgerSig,
+                cachedAt: now,
+                quotas: quotas,
+                models: models,
+                status: status
+            )
+        }
         return (quotas, models, status)
     }
 
@@ -589,6 +741,7 @@ public actor CloudUsageCollector: TelemetryCollector {
         let dbPath = homePath(".hermes/state.db")
         guard AllowlistPolicy.isAllowedFilePath(dbPath, allowedRoots: allowedRoots),
               fileSystem.fileExists(atPath: dbPath) else {
+            cachedHermes = nil
             return ([], SourceStatus(
                 id: "cloud-hermes-db",
                 name: "Hermes State DB",
@@ -596,6 +749,15 @@ public actor CloudUsageCollector: TelemetryCollector {
                 health: .unconfigured,
                 message: "state.db not found"
             ))
+        }
+
+        let isLocalFS = fileSystem is LocalFileSystemReader
+        let dbSig: FileSignature? = isLocalFS ? fileSignature(atPath: dbPath, includeWAL: true) : nil
+        if let dbSig,
+           let cached = cachedHermes,
+           cached.signature == dbSig,
+           isCacheFresh(cached.cachedAt, now: now) {
+            return (cached.models, cached.status)
         }
 
         let sql = """
@@ -682,14 +844,23 @@ public actor CloudUsageCollector: TelemetryCollector {
                 )
             }
 
-            return (models, SourceStatus(
+            let status = SourceStatus(
                 id: "cloud-hermes-db",
                 name: "Hermes State DB",
                 scope: .cloud,
                 health: .online,
                 lastSuccessAt: now,
                 message: "\(models.count) model rows (7d)"
-            ))
+            )
+            if let dbSig {
+                cachedHermes = CachedModelsResult(
+                    signature: dbSig,
+                    cachedAt: now,
+                    models: models,
+                    status: status
+                )
+            }
+            return (models, status)
         } catch {
             return ([], SourceStatus(
                 id: "cloud-hermes-db",
@@ -735,6 +906,7 @@ public actor CloudUsageCollector: TelemetryCollector {
         let dbPath = homePath(".local/share/opencode/opencode.db")
         guard AllowlistPolicy.isAllowedFilePath(dbPath, allowedRoots: allowedRoots),
               fileSystem.fileExists(atPath: dbPath) else {
+            cachedOpenCode = nil
             return ([], SourceStatus(
                 id: "cloud-opencode-db",
                 name: "OpenCode DB",
@@ -742,6 +914,15 @@ public actor CloudUsageCollector: TelemetryCollector {
                 health: .unconfigured,
                 message: "opencode.db not found"
             ))
+        }
+
+        let isLocalFS = fileSystem is LocalFileSystemReader
+        let dbSig: FileSignature? = isLocalFS ? fileSignature(atPath: dbPath, includeWAL: true) : nil
+        if let dbSig,
+           let cached = cachedOpenCode,
+           cached.signature == dbSig,
+           isCacheFresh(cached.cachedAt, now: now) {
+            return (cached.models, cached.status)
         }
 
         let cutoff7d = now.addingTimeInterval(-Self.sevenDaysSeconds)
@@ -899,14 +1080,23 @@ public actor CloudUsageCollector: TelemetryCollector {
             )
         }
 
-        return (models, SourceStatus(
+        let status = SourceStatus(
             id: "cloud-opencode-db",
             name: "OpenCode DB",
             scope: .cloud,
             health: .online,
             lastSuccessAt: now,
             message: "\(models.count) models (7d)"
-        ))
+        )
+        if let dbSig {
+            cachedOpenCode = CachedModelsResult(
+                signature: dbSig,
+                cachedAt: now,
+                models: models,
+                status: status
+            )
+        }
+        return (models, status)
     }
 
     // MARK: - 6. DeepSeek Worker JSON State
@@ -1210,13 +1400,30 @@ public actor CloudUsageCollector: TelemetryCollector {
             candidates = Array(candidates.prefix(Self.maxCodexSessionFiles))
         }
 
+        let isLocalFS = fileSystem is LocalFileSystemReader
+        var currentSignatures: [String: FileSignature] = [:]
+        if isLocalFS {
+            currentSignatures.reserveCapacity(candidates.count)
+            for candidate in candidates {
+                currentSignatures[candidate.path] = FileSignature(
+                    mtime: candidate.mtime,
+                    size: fileSystem.fileSize(atPath: candidate.path),
+                    walMtime: nil,
+                    walSize: nil
+                )
+            }
+            if let cached = cachedCodex,
+               cached.signatures == currentSignatures,
+               isCacheFresh(cached.cachedAt, now: now) {
+                return (cached.quotas, cached.models, cached.status)
+            }
+        }
+
         let cutoff7d = now.addingTimeInterval(-Self.sevenDaysSeconds)
         let cutoff24h = now.addingTimeInterval(-Self.twentyFourHoursSeconds)
 
-        let fractionalFormatter = ISO8601DateFormatter()
-        fractionalFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let standardFormatter = ISO8601DateFormatter()
-        standardFormatter.formatOptions = [.withInternetDateTime]
+        let fractionalFormatter = self.fractionalFormatter
+        let standardFormatter = self.standardFormatter
 
         let decoder = JSONDecoder()
 
@@ -1415,6 +1622,15 @@ public actor CloudUsageCollector: TelemetryCollector {
             lastSuccessAt: now,
             message: "\(quotas.count) quotas, \(candidates.count) sessions"
         )
+        if isLocalFS {
+            cachedCodex = CachedCodexResult(
+                signatures: currentSignatures,
+                cachedAt: now,
+                quotas: quotas,
+                models: models,
+                status: status
+            )
+        }
         return (quotas, models, status)
     }
 
@@ -1930,6 +2146,28 @@ public actor CloudUsageCollector: TelemetryCollector {
             guard !slice.isEmpty else { continue }
             body(Data(slice))
         }
+    }
+
+    private func fileSignature(atPath path: String, includeWAL: Bool = false) -> FileSignature {
+        let mtime = fileSystem.modificationDate(atPath: path)
+        let size = fileSystem.fileSize(atPath: path)
+        if includeWAL {
+            let walPath = path + "-wal"
+            if fileSystem.fileExists(atPath: walPath) {
+                return FileSignature(
+                    mtime: mtime,
+                    size: size,
+                    walMtime: fileSystem.modificationDate(atPath: walPath),
+                    walSize: fileSystem.fileSize(atPath: walPath)
+                )
+            }
+        }
+        return FileSignature(mtime: mtime, size: size, walMtime: nil, walSize: nil)
+    }
+
+    private func isCacheFresh(_ cachedAt: Date, now: Date) -> Bool {
+        let elapsed = now.timeIntervalSince(cachedAt)
+        return elapsed >= 0 && elapsed < Self.sourceCacheTTLSeconds
     }
 
     private func homePath(_ relative: String) -> String {

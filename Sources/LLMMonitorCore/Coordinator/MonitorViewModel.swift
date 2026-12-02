@@ -8,7 +8,13 @@ public final class MonitorViewModel {
     public private(set) var isRefreshing: Bool = false
     public private(set) var lastUpdated: Date?
     public var config: AppConfig
-    public var isFloatingWidgetVisible: Bool
+    public var isFloatingWidgetVisible: Bool {
+        didSet {
+            if oldValue != isFloatingWidgetVisible {
+                syncPollingActivityMode()
+            }
+        }
+    }
     public var selectedTab: DashboardTab = .overview
 
     private let coordinator: MonitorCoordinator
@@ -16,6 +22,10 @@ public final class MonitorViewModel {
     private let probeService: EndpointProbeService
     private var pollingGeneration: UInt64 = 0
     private var configUpdateTask: Task<Void, Never>?
+    private var isPopoverVisible: Bool = false
+    private var isDashboardWindowVisible: Bool = false
+    private var isSystemPaused: Bool = false
+    private var lastSubmittedActivityMode: PollingActivityMode?
 
     public var configFileURL: URL {
         configStore.fileURL
@@ -49,9 +59,12 @@ public final class MonitorViewModel {
         pollingGeneration &+= 1
         let generation = pollingGeneration
         isRefreshing = true
+        let initialMode = resolvedActivityMode()
+        lastSubmittedActivityMode = initialMode
 
         Task { [weak self] in
             guard let self else { return }
+            await coordinator.setActivityMode(initialMode)
             await coordinator.startPolling { [weak self] snapshot in
                 Task { @MainActor [weak self] in
                     guard let self, self.pollingGeneration == generation else { return }
@@ -115,5 +128,43 @@ public final class MonitorViewModel {
         var updated = config
         updated.floatingWidgetCompact = compact
         updateConfig(updated)
+    }
+
+    public func setPopoverVisible(_ visible: Bool) {
+        guard isPopoverVisible != visible else { return }
+        isPopoverVisible = visible
+        syncPollingActivityMode()
+    }
+
+    public func setDashboardWindowVisible(_ visible: Bool) {
+        guard isDashboardWindowVisible != visible else { return }
+        isDashboardWindowVisible = visible
+        syncPollingActivityMode()
+    }
+
+    public func setSystemPaused(_ paused: Bool) {
+        guard isSystemPaused != paused else { return }
+        isSystemPaused = paused
+        syncPollingActivityMode()
+    }
+
+    private func resolvedActivityMode() -> PollingActivityMode {
+        if isSystemPaused {
+            return .paused
+        }
+        if isFloatingWidgetVisible || isPopoverVisible || isDashboardWindowVisible {
+            return .active
+        }
+        return .menuBarOnly
+    }
+
+    private func syncPollingActivityMode() {
+        let mode = resolvedActivityMode()
+        guard mode != lastSubmittedActivityMode else { return }
+        lastSubmittedActivityMode = mode
+        let coordinator = self.coordinator
+        Task {
+            await coordinator.setActivityMode(mode)
+        }
     }
 }

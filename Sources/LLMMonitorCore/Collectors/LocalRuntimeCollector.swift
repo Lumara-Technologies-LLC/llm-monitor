@@ -1,13 +1,33 @@
 import Foundation
+import os
 
 public struct LocalRuntimeCollector: TelemetryCollector {
     public typealias Output = LocalRuntimeCollectionOutput
+
+    private struct CachedMTPLXCount: Sendable {
+        var mtime: Date?
+        var size: UInt64?
+        var countedAt: Date
+        var count: Int
+    }
+
+    private struct CachedPacks: Sendable {
+        var dirMtime: Date?
+        var cachedAt: Date
+        var packs: [String]
+    }
+
+    private struct LocalCacheState: Sendable {
+        var mtplxCounts: [Int: CachedMTPLXCount] = [:]
+        var installedPacks: CachedPacks?
+    }
 
     private let transport: any HTTPTransport
     private let fileSystem: any FileSystemReading
     private let hardwareReader: any LocalHardwareReader
     private let configDiscovery: ConfigDiscovery
     private let homeDirectory: String
+    private let cacheLock = OSAllocatedUnfairLock(initialState: LocalCacheState())
 
     private static let builtInCanonicalKeys: Set<String> = [
         "127.0.0.1:11434",
@@ -49,7 +69,7 @@ public struct LocalRuntimeCollector: TelemetryCollector {
         let processes = hardwareReader.listLLMProcesses()
         let allowedRoots: [String]? = (homeDirectory == NSHomeDirectory()) ? nil : [homeDirectory]
 
-        let mtplxInstalledModels = readMTPLXInstalledPacks(allowedRoots: allowedRoots)
+        let mtplxInstalledModels = readMTPLXInstalledPacks(now: now, allowedRoots: allowedRoots)
         let mtplx8000RequestCount = readMTPLXRequestCount24h(port: 8000, now: now, allowedRoots: allowedRoots)
         let mtplx8002RequestCount = readMTPLXRequestCount24h(port: 8002, now: now, allowedRoots: allowedRoots)
 
@@ -484,20 +504,35 @@ public struct LocalRuntimeCollector: TelemetryCollector {
         }
     }
 
-    private func readMTPLXInstalledPacks(allowedRoots: [String]?) -> [String] {
+    private func readMTPLXInstalledPacks(now: Date, allowedRoots: [String]?) -> [String] {
         let modelsDir = URL(fileURLWithPath: homeDirectory, isDirectory: true)
             .appendingPathComponent(".mtplx/models", isDirectory: true).path
         guard AllowlistPolicy.isAllowedFilePath(modelsDir, allowedRoots: allowedRoots) else {
             return []
         }
 
+        let dirMtime = fileSystem.modificationDate(atPath: modelsDir)
+        if fileSystem is LocalFileSystemReader {
+            let cached: [String]? = cacheLock.withLock { state in
+                guard let entry = state.installedPacks,
+                      entry.dirMtime == dirMtime,
+                      abs(now.timeIntervalSince(entry.cachedAt)) < 60.0 else {
+                    return nil
+                }
+                return entry.packs
+            }
+            if let cached {
+                return cached
+            }
+        }
+
         var packs = Set<String>()
         let files = fileSystem.listFiles(inDirectory: modelsDir, matchingExtension: nil, maxDepth: 2)
-        let baseComponents = URL(fileURLWithPath: modelsDir).standardizedFileURL.pathComponents
+        let baseComponents = (modelsDir as NSString).standardizingPath.split(separator: "/")
         for filePath in files {
-            let components = URL(fileURLWithPath: filePath).standardizedFileURL.pathComponents
+            let components = (filePath as NSString).standardizingPath.split(separator: "/")
             if components.count > baseComponents.count {
-                let candidate = components[baseComponents.count]
+                let candidate = String(components[baseComponents.count])
                 if !candidate.hasPrefix(".") {
                     packs.insert(candidate)
                 }
@@ -507,15 +542,19 @@ public struct LocalRuntimeCollector: TelemetryCollector {
         if packs.isEmpty, fileSystem is LocalFileSystemReader,
            let entries = try? FileManager.default.contentsOfDirectory(atPath: modelsDir) {
             for entry in entries where !entry.hasPrefix(".") {
-                let entryPath = URL(fileURLWithPath: modelsDir, isDirectory: true)
-                    .appendingPathComponent(entry).path
-                if !AllowlistPolicy.isForbiddenPath(entryPath) {
+                if !AllowlistPolicy.isForbiddenComponentName(entry) {
                     packs.insert(entry)
                 }
             }
         }
 
-        return packs.sorted()
+        let sorted = packs.sorted()
+        if fileSystem is LocalFileSystemReader {
+            cacheLock.withLock { state in
+                state.installedPacks = CachedPacks(dirMtime: dirMtime, cachedAt: now, packs: sorted)
+            }
+        }
+        return sorted
     }
 
     private func readMTPLXRequestCount24h(port: Int, now: Date, allowedRoots: [String]?) -> Int {
@@ -526,13 +565,35 @@ public struct LocalRuntimeCollector: TelemetryCollector {
             return 0
         }
 
+        let cutoff = now.addingTimeInterval(-86_400)
+        let mtime = fileSystem.modificationDate(atPath: logPath)
+        if let mtime, mtime < cutoff {
+            return 0
+        }
+        let size = fileSystem.fileSize(atPath: logPath)
+
+        if let mtime, let size {
+            let cachedCount: Int? = cacheLock.withLock { state in
+                guard let entry = state.mtplxCounts[port],
+                      entry.mtime == mtime,
+                      entry.size == size,
+                      abs(now.timeIntervalSince(entry.countedAt)) < 60.0 else {
+                    return nil
+                }
+                return entry.count
+            }
+            if let cachedCount {
+                return cachedCount
+            }
+        }
+
         let maxTailBytes = 512 * 1024
         guard let data = try? fileSystem.readTailData(atPath: logPath, maxBytes: maxTailBytes),
               !data.isEmpty else {
             return 0
         }
 
-        let totalSize = fileSystem.fileSize(atPath: logPath) ?? UInt64(data.count)
+        let totalSize = size ?? UInt64(data.count)
         let text: String
         if totalSize > UInt64(maxTailBytes), let firstNewline = data.firstIndex(of: 0x0A) {
             let sliced = data[data.index(after: firstNewline)...]
@@ -541,7 +602,11 @@ public struct LocalRuntimeCollector: TelemetryCollector {
             text = String(decoding: data, as: UTF8.self)
         }
 
-        let cutoff = now.addingTimeInterval(-86_400)
+        let fractionalFormatter = ISO8601DateFormatter()
+        fractionalFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let standardFormatter = ISO8601DateFormatter()
+        standardFormatter.formatOptions = [.withInternetDateTime]
+
         var count = 0
         text.enumerateLines { rawLine, _ in
             let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -551,16 +616,36 @@ public struct LocalRuntimeCollector: TelemetryCollector {
                 return
             }
 
-            if let ts = Self.extractLogTimestamp(from: obj) {
+            if let ts = Self.extractLogTimestamp(
+                from: obj,
+                fractionalFormatter: fractionalFormatter,
+                standardFormatter: standardFormatter
+            ) {
                 if ts >= cutoff && ts <= now.addingTimeInterval(60) {
                     count += 1
                 }
             }
         }
+
+        let finalCount = count
+        if mtime != nil || size != nil {
+            cacheLock.withLock { state in
+                state.mtplxCounts[port] = CachedMTPLXCount(
+                    mtime: mtime,
+                    size: size,
+                    countedAt: now,
+                    count: finalCount
+                )
+            }
+        }
         return count
     }
 
-    private static func extractLogTimestamp(from obj: [String: Any]) -> Date? {
+    private static func extractLogTimestamp(
+        from obj: [String: Any],
+        fractionalFormatter: ISO8601DateFormatter,
+        standardFormatter: ISO8601DateFormatter
+    ) -> Date? {
         let numericKeys = ["logged_at_s", "completed_at_s", "ts", "timestamp", "time", "created_at"]
         for key in numericKeys {
             if let rawDouble = obj[key] as? Double, rawDouble.isFinite, rawDouble > 0 {
@@ -574,22 +659,12 @@ public struct LocalRuntimeCollector: TelemetryCollector {
                     ? Date(timeIntervalSince1970: rawDouble)
                     : Date(timeIntervalSince1970: rawDouble / 1000.0)
             }
-            if let rawStr = obj[key] as? String, let parsed = parseISO8601(rawStr) {
+            if let rawStr = obj[key] as? String,
+               let parsed = fractionalFormatter.date(from: rawStr) ?? standardFormatter.date(from: rawStr) {
                 return parsed
             }
         }
         return nil
-    }
-
-    private static func parseISO8601(_ raw: String) -> Date? {
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: raw) {
-            return date
-        }
-        let standard = ISO8601DateFormatter()
-        standard.formatOptions = [.withInternetDateTime]
-        return standard.date(from: raw)
     }
 
     private static func parseOllamaPS(data: Data, runtimeID: String) -> [LocalRuntimeModel]? {

@@ -61,13 +61,25 @@ public struct LocalFileSystemReader: FileSystemReading {
             let lowered = raw.lowercased()
             return lowered.hasPrefix(".") ? String(lowered.dropFirst()) : lowered
         }
+        let extSuffix: String? = normalizedExt.map { ".\($0)" }
+
+        // If the directory itself is already verified allowed (or allowedRoots == nil),
+        // non-symlink descendants with non-forbidden names do not need per-file symlink resolution.
+        let rootAlreadyPermitted: Bool
+        if let allowedRoots {
+            rootAlreadyPermitted = AllowlistPolicy.isAllowedFilePath(resolvedDir, allowedRoots: allowedRoots)
+        } else {
+            rootAlreadyPermitted = true
+        }
 
         var results: [String] = []
+        let dirURL = URL(fileURLWithPath: resolvedDir, isDirectory: true)
         collectFiles(
-            in: resolvedDir,
+            in: dirURL,
             currentDepth: 1,
             maxDepth: maxDepth,
-            matchingExtension: normalizedExt,
+            extSuffix: extSuffix,
+            rootAlreadyPermitted: rootAlreadyPermitted,
             results: &results
         )
         results.sort()
@@ -83,7 +95,7 @@ public struct LocalFileSystemReader: FileSystemReading {
             throw FileSystemReaderError.fileNotFound(resolved)
         }
 
-        let url = URL(fileURLWithPath: resolved)
+        let url = URL(fileURLWithPath: resolved, isDirectory: false)
         if let maxBytes {
             if maxBytes <= 0 {
                 return Data()
@@ -112,11 +124,12 @@ public struct LocalFileSystemReader: FileSystemReading {
             return Data()
         }
 
-        let url = URL(fileURLWithPath: resolved)
+        let url = URL(fileURLWithPath: resolved, isDirectory: false)
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
 
-        let totalBytes = fileSize(atPath: resolved) ?? 0
+        let attrs = try? FileManager.default.attributesOfItem(atPath: resolved)
+        let totalBytes = (attrs?[.size] as? NSNumber)?.uint64Value ?? 0
         let maxUInt = UInt64(maxBytes)
         if totalBytes > maxUInt {
             try handle.seek(toOffset: totalBytes - maxUInt)
@@ -124,23 +137,46 @@ public struct LocalFileSystemReader: FileSystemReading {
         return try handle.readToEnd() ?? Data()
     }
 
+    public func readData(atPath path: String, fromOffset offset: UInt64) throws -> Data {
+        let resolved = expand(path)
+        guard isPermitted(resolved) else {
+            throw FileSystemReaderError.disallowedPath(resolved)
+        }
+        guard FileManager.default.fileExists(atPath: resolved) else {
+            throw FileSystemReaderError.fileNotFound(resolved)
+        }
+
+        let url = URL(fileURLWithPath: resolved, isDirectory: false)
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+
+        if offset > 0 {
+            try handle.seek(toOffset: offset)
+        }
+        return try handle.readToEnd() ?? Data()
+    }
+
     private func collectFiles(
-        in directory: String,
+        in dirURL: URL,
         currentDepth: Int,
         maxDepth: Int,
-        matchingExtension: String?,
+        extSuffix: String?,
+        rootAlreadyPermitted: Bool,
         results: inout [String]
     ) {
         guard currentDepth <= maxDepth else { return }
-        guard let entries = try? FileManager.default.contentsOfDirectory(atPath: directory) else {
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]
+        guard let entries = try? FileManager.default.contentsOfDirectory(
+            at: dirURL,
+            includingPropertiesForKeys: keys,
+            options: []
+        ) else {
             return
         }
 
-        let dirURL = URL(fileURLWithPath: directory, isDirectory: true)
-        for entry in entries {
-            let entryURL = dirURL.appendingPathComponent(entry)
-            let entryPath = entryURL.path
-            guard !AllowlistPolicy.isForbiddenPath(entryPath) else {
+        for entryURL in entries {
+            let entryName = entryURL.lastPathComponent
+            guard !AllowlistPolicy.isForbiddenComponentName(entryName) else {
                 continue
             }
 
@@ -152,22 +188,23 @@ public struct LocalFileSystemReader: FileSystemReading {
             if values?.isDirectory == true {
                 if currentDepth < maxDepth {
                     collectFiles(
-                        in: entryPath,
+                        in: entryURL,
                         currentDepth: currentDepth + 1,
                         maxDepth: maxDepth,
-                        matchingExtension: matchingExtension,
+                        extSuffix: extSuffix,
+                        rootAlreadyPermitted: rootAlreadyPermitted,
                         results: &results
                     )
                 }
             } else if values?.isRegularFile == true {
-                guard isPermitted(entryPath) else { continue }
-                if let matchingExtension {
-                    if entryURL.pathExtension.lowercased() == matchingExtension {
-                        results.append(entryPath)
-                    }
-                } else {
-                    results.append(entryPath)
+                if let extSuffix {
+                    guard entryName.lowercased().hasSuffix(extSuffix) else { continue }
                 }
+                let entryPath = entryURL.path
+                if !rootAlreadyPermitted {
+                    guard isPermitted(entryPath) else { continue }
+                }
+                results.append(entryPath)
             }
         }
     }

@@ -1,5 +1,11 @@
 import Foundation
 
+public enum PollingActivityMode: Sendable, Equatable {
+    case active
+    case menuBarOnly
+    case paused
+}
+
 private final class CustomHostsBox: @unchecked Sendable {
     private let lock = NSLock()
     private var hosts: Set<String>
@@ -23,6 +29,9 @@ private final class CustomHostsBox: @unchecked Sendable {
 
 public actor MonitorCoordinator {
     private static let maxUtilizationHistorySamples = 30
+    private static let minimumPollIntervalSeconds: TimeInterval = 5.0
+    private static let menuBarOnlyMinIntervalSeconds: TimeInterval = 30.0
+    private static let resumeRefreshThresholdSeconds: TimeInterval = 5.0
 
     private var config: AppConfig
     private let gpuCollector: AppleSiliconGPUCollector
@@ -36,6 +45,8 @@ public actor MonitorCoordinator {
     private var lastSnapshot: TelemetrySnapshot = .empty
     private var pollingTask: Task<Void, Never>?
     private var snapshotHandler: (@Sendable (TelemetrySnapshot) -> Void)?
+    private var activityMode: PollingActivityMode = .active
+    private var lastFullRefreshAt: Date?
 
     public static func makeDefault(configStore: ConfigStore = ConfigStore()) -> MonitorCoordinator {
         let initialConfig = configStore.load()
@@ -69,14 +80,48 @@ public actor MonitorCoordinator {
         config
     }
 
+    public func currentActivityMode() -> PollingActivityMode {
+        activityMode
+    }
+
     public func latestSnapshot() -> TelemetrySnapshot {
         lastSnapshot
+    }
+
+    public func setActivityMode(_ mode: PollingActivityMode) {
+        guard mode != activityMode else { return }
+        let previous = activityMode
+        activityMode = mode
+
+        guard let handler = snapshotHandler else { return }
+
+        switch mode {
+        case .paused:
+            pollingTask?.cancel()
+            pollingTask = nil
+        case .active:
+            let needsImmediate: Bool
+            if previous == .paused || previous == .menuBarOnly {
+                if let lastFullRefreshAt {
+                    needsImmediate = Date().timeIntervalSince(lastFullRefreshAt) >= Self.resumeRefreshThresholdSeconds
+                } else {
+                    needsImmediate = true
+                }
+            } else {
+                needsImmediate = false
+            }
+            schedulePollingLoop(onSnapshot: handler, immediateRefresh: needsImmediate)
+        case .menuBarOnly:
+            let needsImmediate = (previous == .paused)
+            schedulePollingLoop(onSnapshot: handler, immediateRefresh: needsImmediate)
+        }
     }
 
     public func refreshNow(forceNodesRefresh: Bool = true) async -> TelemetrySnapshot {
         let activeConfig = config
         customHostsBox.update(activeConfig.customAllowedHosts())
         let now = Date()
+        let includeDetailedCollectors = forceNodesRefresh || activityMode == .active || lastFullRefreshAt == nil
 
         enum ScopeResult: Sendable {
             case gpu(LocalGPUStatus, [SourceStatus])
@@ -87,12 +132,21 @@ public actor MonitorCoordinator {
 
         var gpuStatus = LocalGPUStatus.empty
         var gpuSources: [SourceStatus] = []
-        var runtimeOutput = LocalRuntimeCollectionOutput.empty
-        var runtimeSources: [SourceStatus] = []
+        var runtimeOutput = includeDetailedCollectors
+            ? LocalRuntimeCollectionOutput.empty
+            : LocalRuntimeCollectionOutput(
+                runtimes: lastSnapshot.local.runtimes,
+                processes: lastSnapshot.local.runningProcesses
+            )
+        var runtimeSources: [SourceStatus] = includeDetailedCollectors
+            ? []
+            : lastSnapshot.sources.filter { $0.scope == .local && $0.id != "local-gpu" }
         var remoteTelemetry = RemoteTelemetry.empty
         var remoteSources: [SourceStatus] = []
-        var cloudTelemetry = CloudTelemetry.empty
-        var cloudSources: [SourceStatus] = []
+        var cloudTelemetry = includeDetailedCollectors ? CloudTelemetry.empty : lastSnapshot.cloud
+        var cloudSources: [SourceStatus] = includeDetailedCollectors
+            ? []
+            : lastSnapshot.sources.filter { $0.scope == .cloud }
 
         let gpuCollector = self.gpuCollector
         let localRuntimeCollector = self.localRuntimeCollector
@@ -104,9 +158,11 @@ public actor MonitorCoordinator {
                 let (gpu, sources) = await gpuCollector.collect(config: activeConfig, now: now)
                 return .gpu(gpu, sources)
             }
-            group.addTask {
-                let (runtimes, sources) = await localRuntimeCollector.collect(config: activeConfig, now: now)
-                return .runtimes(runtimes, sources)
+            if includeDetailedCollectors {
+                group.addTask {
+                    let (runtimes, sources) = await localRuntimeCollector.collect(config: activeConfig, now: now)
+                    return .runtimes(runtimes, sources)
+                }
             }
             group.addTask {
                 let (remote, sources) = await remoteCollector.collect(
@@ -116,9 +172,15 @@ public actor MonitorCoordinator {
                 )
                 return .remote(remote, sources)
             }
-            group.addTask {
-                let (cloud, sources) = await cloudCollector.collect(config: activeConfig, now: now)
-                return .cloud(cloud, sources)
+            if includeDetailedCollectors {
+                group.addTask {
+                    let (cloud, sources) = await cloudCollector.collect(
+                        config: activeConfig,
+                        now: now,
+                        forceRefresh: forceNodesRefresh
+                    )
+                    return .cloud(cloud, sources)
+                }
             }
 
             for await result in group {
@@ -137,6 +199,10 @@ public actor MonitorCoordinator {
                     cloudSources = sources
                 }
             }
+        }
+
+        if includeDetailedCollectors {
+            lastFullRefreshAt = now
         }
 
         if gpuStatus.available {
@@ -167,29 +233,13 @@ public actor MonitorCoordinator {
     }
 
     public func startPolling(onSnapshot: @escaping @Sendable (TelemetrySnapshot) -> Void) {
-        pollingTask?.cancel()
         snapshotHandler = onSnapshot
-
-        pollingTask = Task { [weak self] in
-            guard let self else { return }
-
-            let initial = await self.refreshNow(forceNodesRefresh: true)
-            guard !Task.isCancelled else { return }
-            onSnapshot(initial)
-
-            while !Task.isCancelled {
-                let rawInterval = await self.currentConfig().pollIntervalSeconds
-                let safeInterval = rawInterval.isFinite ? rawInterval : 10.0
-                let clampedInterval = min(max(safeInterval, 3.0), 300.0)
-                let sleepSeconds = clampedInterval.isFinite ? clampedInterval : 10.0
-                try? await Task.sleep(for: .seconds(sleepSeconds))
-                guard !Task.isCancelled else { break }
-
-                let tickSnapshot = await self.refreshNow(forceNodesRefresh: false)
-                guard !Task.isCancelled else { break }
-                onSnapshot(tickSnapshot)
-            }
+        guard activityMode != .paused else {
+            pollingTask?.cancel()
+            pollingTask = nil
+            return
         }
+        schedulePollingLoop(onSnapshot: onSnapshot, immediateRefresh: true)
     }
 
     public func stopPolling() {
@@ -206,6 +256,57 @@ public actor MonitorCoordinator {
 
         if let handler = snapshotHandler {
             startPolling(onSnapshot: handler)
+        }
+    }
+
+    private func effectivePollIntervalSeconds() -> TimeInterval {
+        let rawInterval = config.pollIntervalSeconds
+        let safeInterval = rawInterval.isFinite ? rawInterval : 10.0
+        let clampedInterval = min(max(safeInterval, Self.minimumPollIntervalSeconds), 300.0)
+        switch activityMode {
+        case .active:
+            return clampedInterval
+        case .menuBarOnly:
+            return max(clampedInterval, Self.menuBarOnlyMinIntervalSeconds)
+        case .paused:
+            return max(clampedInterval, Self.menuBarOnlyMinIntervalSeconds)
+        }
+    }
+
+    private func schedulePollingLoop(
+        onSnapshot: @escaping @Sendable (TelemetrySnapshot) -> Void,
+        immediateRefresh: Bool
+    ) {
+        pollingTask?.cancel()
+        pollingTask = Task { [weak self] in
+            guard let self else { return }
+
+            if immediateRefresh {
+                let initial = await self.refreshNow(forceNodesRefresh: true)
+                guard !Task.isCancelled else { return }
+                onSnapshot(initial)
+            }
+
+            while !Task.isCancelled {
+                let mode = await self.currentActivityMode()
+                if mode == .paused {
+                    break
+                }
+
+                let sleepSeconds = await self.effectivePollIntervalSeconds()
+                let toleranceSeconds = max(1.0, sleepSeconds * 0.2)
+                try? await Task.sleep(for: .seconds(sleepSeconds), tolerance: .seconds(toleranceSeconds))
+                guard !Task.isCancelled else { break }
+
+                let currentMode = await self.currentActivityMode()
+                if currentMode == .paused {
+                    break
+                }
+
+                let tickSnapshot = await self.refreshNow(forceNodesRefresh: false)
+                guard !Task.isCancelled else { break }
+                onSnapshot(tickSnapshot)
+            }
         }
     }
 }

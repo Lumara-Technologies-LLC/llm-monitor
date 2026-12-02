@@ -454,7 +454,7 @@ struct SettingsView: View {
                         Spacer()
                     }
 
-                    Slider(value: $draft.pollIntervalSeconds, in: 3...120, step: 1)
+                    Slider(value: $draft.pollIntervalSeconds, in: 5...120, step: 1)
 
                     Divider().opacity(0.35)
 
