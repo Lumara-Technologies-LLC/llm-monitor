@@ -16,8 +16,8 @@ if [[ "${LLMMONITOR_DISABLE_SWIFTPM_SANDBOX:-0}" == "1" ]]; then
     SWIFT_BUILD_FLAGS+=(--disable-sandbox)
 fi
 
-swift build -c release "${SWIFT_BUILD_FLAGS[@]}"
-BIN_DIR="$(swift build -c release "${SWIFT_BUILD_FLAGS[@]}" --show-bin-path)"
+swift build -c release ${SWIFT_BUILD_FLAGS[@]+"${SWIFT_BUILD_FLAGS[@]}"}
+BIN_DIR="$(swift build -c release ${SWIFT_BUILD_FLAGS[@]+"${SWIFT_BUILD_FLAGS[@]}"} --show-bin-path)"
 EXECUTABLE_PATH="${BIN_DIR}/LLMMonitor"
 
 if [[ ! -x "${EXECUTABLE_PATH}" ]]; then
@@ -36,6 +36,9 @@ mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
 cp "${EXECUTABLE_PATH}" "${MACOS_DIR}/LLMMonitor"
 chmod +x "${MACOS_DIR}/LLMMonitor"
 cp "${INFO_PLIST}" "${CONTENTS_DIR}/Info.plist"
+GIT_COMMIT="$(git -C "${REPO_ROOT}" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+/usr/libexec/PlistBuddy -c "Delete :LLMMonitorGitCommit" "${CONTENTS_DIR}/Info.plist" 2>/dev/null || true
+/usr/libexec/PlistBuddy -c "Add :LLMMonitorGitCommit string ${GIT_COMMIT}" "${CONTENTS_DIR}/Info.plist"
 printf 'APPL????' > "${CONTENTS_DIR}/PkgInfo"
 
 codesign --force --sign - "${APP_BUNDLE}"
