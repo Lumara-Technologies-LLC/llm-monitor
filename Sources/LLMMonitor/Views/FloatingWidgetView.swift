@@ -24,17 +24,19 @@ struct FloatingWidgetView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .overlay(
-            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [Color.white.opacity(0.24), Color.white.opacity(0.06)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: 1
-                )
-        )
+        .overlay {
+            if #unavailable(macOS 26.0) {
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.24), Color.white.opacity(0.06)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 1
+                    )
+            }
+        }
     }
 
     private var headerRow: some View {
@@ -59,35 +61,67 @@ struct FloatingWidgetView: View {
 
             Spacer()
 
-            Button {
-                Task { await viewModel.refreshNow() }
-            } label: {
-                Image(systemName: "arrow.clockwise")
+            hudControls
+        }
+    }
+
+    @ViewBuilder
+    private var hudControls: some View {
+        if #available(macOS 26.0, *) {
+            GlassEffectContainer(spacing: 4) {
+                HStack(spacing: 4) {
+                    hudControlButton(symbol: "arrow.clockwise", help: "Refresh Now") {
+                        Task { await viewModel.refreshNow() }
+                    }
+                    hudControlButton(
+                        symbol: isCompact ? "rectangle.expand.vertical" : "rectangle.compress.vertical",
+                        help: isCompact ? "Expand HUD" : "Compact HUD"
+                    ) {
+                        viewModel.setFloatingWidgetCompact(!isCompact)
+                    }
+                    hudControlButton(symbol: "xmark", help: "Hide Floating HUD") {
+                        viewModel.isFloatingWidgetVisible = false
+                    }
+                }
+            }
+        } else {
+            HStack(spacing: 6) {
+                hudControlButton(symbol: "arrow.clockwise", help: "Refresh Now") {
+                    Task { await viewModel.refreshNow() }
+                }
+                hudControlButton(
+                    symbol: isCompact ? "rectangle.expand.vertical" : "rectangle.compress.vertical",
+                    help: isCompact ? "Expand HUD" : "Compact HUD"
+                ) {
+                    viewModel.setFloatingWidgetCompact(!isCompact)
+                }
+                hudControlButton(symbol: "xmark", help: "Hide Floating HUD") {
+                    viewModel.isFloatingWidgetVisible = false
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func hudControlButton(symbol: String, help: String, action: @escaping () -> Void) -> some View {
+        if #available(macOS 26.0, *) {
+            Button(action: action) {
+                Image(systemName: symbol)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 22, height: 22)
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: Circle())
+            .help(help)
+        } else {
+            Button(action: action) {
+                Image(systemName: symbol)
                     .font(.caption2.weight(.medium))
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
-            .help("Refresh Now")
-
-            Button {
-                viewModel.setFloatingWidgetCompact(!isCompact)
-            } label: {
-                Image(systemName: isCompact ? "rectangle.expand.vertical" : "rectangle.compress.vertical")
-                    .font(.caption2.weight(.medium))
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .help(isCompact ? "Expand HUD" : "Compact HUD")
-
-            Button {
-                viewModel.isFloatingWidgetVisible = false
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.caption2.weight(.semibold))
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .help("Hide Floating HUD")
+            .help(help)
         }
     }
 

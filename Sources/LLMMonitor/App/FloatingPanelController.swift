@@ -52,26 +52,37 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         panel.minSize = NSSize(width: 280, height: 116)
         panel.maxSize = NSSize(width: 560, height: 520)
 
-        let visualEffect = NSVisualEffectView(frame: NSRect(origin: .zero, size: initialFrame.size))
-        visualEffect.material = .hudWindow
-        visualEffect.blendingMode = .behindWindow
-        visualEffect.state = .active
-        visualEffect.wantsLayer = true
-        visualEffect.layer?.cornerRadius = 15
-        visualEffect.layer?.masksToBounds = true
-
         let hostingView = NSHostingView(rootView: FloatingWidgetView(viewModel: viewModel))
-        hostingView.translatesAutoresizingMaskIntoConstraints = false
-        visualEffect.addSubview(hostingView)
+        hostingView.wantsLayer = true
+        hostingView.layer?.backgroundColor = NSColor.clear.cgColor
 
-        NSLayoutConstraint.activate([
-            hostingView.leadingAnchor.constraint(equalTo: visualEffect.leadingAnchor),
-            hostingView.trailingAnchor.constraint(equalTo: visualEffect.trailingAnchor),
-            hostingView.topAnchor.constraint(equalTo: visualEffect.topAnchor),
-            hostingView.bottomAnchor.constraint(equalTo: visualEffect.bottomAnchor)
-        ])
+        if #available(macOS 26.0, *) {
+            let glassView = NSGlassEffectView(frame: NSRect(origin: .zero, size: initialFrame.size))
+            glassView.style = .regular
+            glassView.cornerRadius = 20
+            glassView.contentView = hostingView
+            panel.contentView = glassView
+        } else {
+            let visualEffect = NSVisualEffectView(frame: NSRect(origin: .zero, size: initialFrame.size))
+            visualEffect.material = .hudWindow
+            visualEffect.blendingMode = .behindWindow
+            visualEffect.state = .active
+            visualEffect.wantsLayer = true
+            visualEffect.layer?.cornerRadius = 15
+            visualEffect.layer?.masksToBounds = true
 
-        panel.contentView = visualEffect
+            hostingView.translatesAutoresizingMaskIntoConstraints = false
+            visualEffect.addSubview(hostingView)
+
+            NSLayoutConstraint.activate([
+                hostingView.leadingAnchor.constraint(equalTo: visualEffect.leadingAnchor),
+                hostingView.trailingAnchor.constraint(equalTo: visualEffect.trailingAnchor),
+                hostingView.topAnchor.constraint(equalTo: visualEffect.topAnchor),
+                hostingView.bottomAnchor.constraint(equalTo: visualEffect.bottomAnchor)
+            ])
+
+            panel.contentView = visualEffect
+        }
         self.panel = panel
 
         super.init()

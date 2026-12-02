@@ -69,9 +69,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
+        let styleMask: NSWindow.StyleMask
+        if #available(macOS 26.0, *) {
+            styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        } else {
+            styleMask = [.titled, .closable, .miniaturizable, .resizable]
+        }
+
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 760, height: 720),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            styleMask: styleMask,
             backing: .buffered,
             defer: false
         )
@@ -79,19 +86,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.minSize = NSSize(width: 560, height: 640)
         window.isReleasedWhenClosed = false
         window.center()
-        window.contentViewController = NSHostingController(
-            rootView: DashboardView(
-                viewModel: viewModel,
-                onOpenSettings: { [weak self] in
-                    self?.openSettings()
-                },
-                onQuit: { [weak self] in
-                    self?.quit()
-                },
-                onPopOut: nil,
-                isPopOutWindow: true
-            )
+
+        let rootView = DashboardView(
+            viewModel: viewModel,
+            onOpenSettings: { [weak self] in
+                self?.openSettings()
+            },
+            onQuit: { [weak self] in
+                self?.quit()
+            },
+            onPopOut: nil,
+            isPopOutWindow: true
         )
+
+        if #available(macOS 26.0, *) {
+            window.titleVisibility = .hidden
+            window.titlebarAppearsTransparent = true
+            window.backgroundColor = .clear
+            window.isOpaque = false
+            window.isMovableByWindowBackground = true
+
+            let hostingView = NSHostingView(rootView: rootView)
+            hostingView.wantsLayer = true
+            hostingView.layer?.backgroundColor = NSColor.clear.cgColor
+
+            let glassView = NSGlassEffectView(frame: window.contentLayoutRect)
+            glassView.style = .regular
+            glassView.contentView = hostingView
+            window.contentView = glassView
+        } else {
+            window.contentViewController = NSHostingController(rootView: rootView)
+        }
         self.dashboardWindow = window
 
         NSApp.activate()

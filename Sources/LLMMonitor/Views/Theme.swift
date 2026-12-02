@@ -8,8 +8,8 @@ struct VendorStyle: Sendable {
 }
 
 enum Theme {
-    static let cornerRadius: CGFloat = 12
-    static let smallCornerRadius: CGFloat = 8
+    static let cornerRadius: CGFloat = 14
+    static let smallCornerRadius: CGFloat = 10
     static let cardPadding: CGFloat = 12
 
     // Accent palette
@@ -650,24 +650,76 @@ struct SectionCard<Content: View>: View {
             content()
         }
         .padding(Theme.cardPadding)
-        .background(
-            RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.72))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [
-                            Color.white.opacity(0.20),
-                            Color.primary.opacity(0.06)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: 1
+        .liquidGlassSurface(cornerRadius: Theme.cornerRadius)
+    }
+}
+
+extension View {
+    @ViewBuilder
+    func liquidGlassSurface(cornerRadius: CGFloat = Theme.cornerRadius) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        if #available(macOS 26.0, *) {
+            self
+                .background(.thinMaterial, in: shape)
+                .overlay(
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(0.28),
+                                Color.primary.opacity(0.06)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 0.5
+                    )
                 )
-        )
+        } else {
+            self
+                .background(
+                    shape.fill(Color(nsColor: .controlBackgroundColor).opacity(0.72))
+                )
+                .overlay(
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(0.20),
+                                Color.primary.opacity(0.06)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 1
+                    )
+                )
+        }
+    }
+
+    @ViewBuilder
+    func liquidGlassControl<S: Shape>(
+        in shape: S,
+        tint: Color? = nil,
+        interactive: Bool = true
+    ) -> some View {
+        if #available(macOS 26.0, *) {
+            if let tint {
+                self.glassEffect(.regular.tint(tint).interactive(interactive), in: shape)
+            } else {
+                self.glassEffect(.regular.interactive(interactive), in: shape)
+            }
+        } else {
+            self.background(
+                shape.fill(tint?.opacity(0.16) ?? Color.primary.opacity(0.06))
+            )
+        }
+    }
+
+    @ViewBuilder
+    func liquidGlassCapsule(
+        tint: Color? = nil,
+        interactive: Bool = false
+    ) -> some View {
+        liquidGlassControl(in: Capsule(style: .continuous), tint: tint, interactive: interactive)
     }
 }
 
@@ -806,12 +858,12 @@ struct GPUCardTile: View {
         }
         .padding(9)
         .background(
-            RoundedRectangle(cornerRadius: Theme.smallCornerRadius + 2, style: .continuous)
-                .fill(Color.primary.opacity(0.035))
+            RoundedRectangle(cornerRadius: Theme.smallCornerRadius, style: .continuous)
+                .fill(.ultraThinMaterial)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: Theme.smallCornerRadius + 2, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.75)
+            RoundedRectangle(cornerRadius: Theme.smallCornerRadius, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5)
         )
     }
 }

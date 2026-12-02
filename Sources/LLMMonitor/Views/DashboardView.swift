@@ -9,6 +9,7 @@ struct DashboardView: View {
     var isPopOutWindow: Bool = false
 
     @State private var showSourcesDetails: Bool = false
+    @Namespace private var tabGlassNamespace
 
     private var snapshot: TelemetrySnapshot { viewModel.snapshot }
 
@@ -111,12 +112,9 @@ struct DashboardView: View {
                             .font(.caption2.weight(.semibold))
                     }
                     .foregroundStyle(status.color)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2.5)
-                    .background(
-                        Capsule(style: .continuous)
-                            .fill(status.color.opacity(0.14))
-                    )
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .liquidGlassCapsule(tint: status.color.opacity(0.16), interactive: false)
                 }
 
                 Text("Updated \(Formatters.relativeTime(viewModel.lastUpdated))")
@@ -126,81 +124,99 @@ struct DashboardView: View {
 
             Spacer()
 
-            HStack(spacing: 4) {
-                headerIconButton(help: "Refresh Now") {
-                    Task { await viewModel.refreshNow() }
-                } label: {
-                    if viewModel.isRefreshing {
-                        ProgressView()
-                            .controlSize(.small)
-                            .scaleEffect(0.7)
-                            .frame(width: 14, height: 14)
-                    } else {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 12, weight: .medium))
-                    }
-                }
-
-                if let onPopOut {
-                    headerIconButton(help: "Open in Window") {
-                        onPopOut()
-                    } label: {
-                        Image(systemName: "macwindow.badge.plus")
-                            .font(.system(size: 12, weight: .medium))
-                    }
-                }
-
-                headerIconButton(
-                    help: viewModel.isFloatingWidgetVisible ? "Hide Floating HUD" : "Show Floating HUD",
-                    isActive: viewModel.isFloatingWidgetVisible
-                ) {
-                    viewModel.toggleFloatingWidget()
-                } label: {
-                    Image(systemName: viewModel.isFloatingWidgetVisible ? "pip.fill" : "pip")
-                        .font(.system(size: 12, weight: .medium))
-                }
-
-                headerIconButton(help: "Settings") {
-                    onOpenSettings()
-                } label: {
-                    Image(systemName: "gearshape")
-                        .font(.system(size: 12, weight: .medium))
-                }
-
-                Menu {
-                    Button("Refresh Now") {
-                        Task { await viewModel.refreshNow() }
-                    }
-                    if let onPopOut {
-                        Button("Open Dashboard Window") {
-                            onPopOut()
-                        }
-                    }
-                    Button(viewModel.isFloatingWidgetVisible ? "Hide Floating HUD" : "Show Floating HUD") {
-                        viewModel.toggleFloatingWidget()
-                    }
-                    Button("Settings...") {
-                        onOpenSettings()
-                    }
-                    Divider()
-                    Button("Quit LLMMonitor", role: .destructive) {
-                        onQuit()
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 26, height: 26)
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .help("More Actions")
-            }
+            headerActionCluster
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.top, isPopOutWindow ? 28 : 11)
+        .padding(.bottom, 10)
     }
 
+    @ViewBuilder
+    private var headerActionCluster: some View {
+        if #available(macOS 26.0, *) {
+            GlassEffectContainer(spacing: 6) {
+                headerActionButtons
+            }
+        } else {
+            headerActionButtons
+        }
+    }
+
+    private var headerActionButtons: some View {
+        HStack(spacing: 5) {
+            headerIconButton(help: "Refresh Now") {
+                Task { await viewModel.refreshNow() }
+            } label: {
+                if viewModel.isRefreshing {
+                    ProgressView()
+                        .controlSize(.small)
+                        .scaleEffect(0.7)
+                        .frame(width: 14, height: 14)
+                } else {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 12, weight: .medium))
+                }
+            }
+
+            if let onPopOut {
+                headerIconButton(help: "Open in Window") {
+                    onPopOut()
+                } label: {
+                    Image(systemName: "macwindow.badge.plus")
+                        .font(.system(size: 12, weight: .medium))
+                }
+            }
+
+            headerIconButton(
+                help: viewModel.isFloatingWidgetVisible ? "Hide Floating HUD" : "Show Floating HUD",
+                isActive: viewModel.isFloatingWidgetVisible
+            ) {
+                viewModel.toggleFloatingWidget()
+            } label: {
+                Image(systemName: viewModel.isFloatingWidgetVisible ? "pip.fill" : "pip")
+                    .font(.system(size: 12, weight: .medium))
+            }
+
+            headerIconButton(help: "Settings") {
+                onOpenSettings()
+            } label: {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 12, weight: .medium))
+            }
+
+            Menu {
+                Button("Refresh Now") {
+                    Task { await viewModel.refreshNow() }
+                }
+                if let onPopOut {
+                    Button("Open Dashboard Window") {
+                        onPopOut()
+                    }
+                }
+                Button(viewModel.isFloatingWidgetVisible ? "Hide Floating HUD" : "Show Floating HUD") {
+                    viewModel.toggleFloatingWidget()
+                }
+                Button("Settings...") {
+                    onOpenSettings()
+                }
+                Divider()
+                Button("Quit LLMMonitor", role: .destructive) {
+                    onQuit()
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, height: 28)
+                    .liquidGlassControl(in: Circle(), interactive: true)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("More Actions")
+        }
+    }
+
+    @ViewBuilder
     private func headerIconButton<Label: View>(
         help: String,
         isActive: Bool = false,
@@ -210,79 +226,137 @@ struct DashboardView: View {
         Button(action: action) {
             label()
                 .foregroundStyle(isActive ? Theme.coolStart : .secondary)
-                .frame(width: 26, height: 26)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(isActive ? Theme.coolStart.opacity(0.14) : Color.primary.opacity(0.05))
+                .frame(width: 28, height: 28)
+                .liquidGlassControl(
+                    in: Circle(),
+                    tint: isActive ? Theme.coolStart.opacity(0.24) : nil,
+                    interactive: true
                 )
         }
         .buttonStyle(.plain)
         .help(help)
     }
 
+    @ViewBuilder
     private var tabPillBar: some View {
-        HStack(spacing: 5) {
-            ForEach(DashboardTab.allCases, id: \.self) { tab in
-                let isSelected = viewModel.selectedTab == tab
-                let badge = tabBadge(for: tab)
+        if #available(macOS 26.0, *) {
+            GlassEffectContainer(spacing: 4) {
+                HStack(spacing: 4) {
+                    ForEach(DashboardTab.allCases, id: \.self) { tab in
+                        let isSelected = viewModel.selectedTab == tab
+                        let badge = tabBadge(for: tab)
 
-                Button {
-                    withAnimation(.easeInOut(duration: 0.16)) {
-                        viewModel.selectedTab = tab
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: tabIcon(for: tab))
-                            .font(.system(size: 10.5, weight: .semibold))
-                        Text(Formatters.tabTitle(tab))
-                            .font(.caption.weight(isSelected ? .semibold : .medium))
-                            .lineLimit(1)
-                        if let badge {
-                            Text(badge)
-                                .font(.system(size: 9.5, weight: .bold, design: .rounded))
-                                .monospacedDigit()
-                                .foregroundStyle(isSelected ? Color.white : Color.secondary)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(
+                        Button {
+                            withAnimation(.spring(duration: 0.28, bounce: 0.16)) {
+                                viewModel.selectedTab = tab
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: tabIcon(for: tab))
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                Text(Formatters.tabTitle(tab))
+                                    .font(.caption.weight(isSelected ? .semibold : .medium))
+                                    .lineLimit(1)
+                                if let badge {
+                                    Text(badge)
+                                        .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                                        .monospacedDigit()
+                                        .foregroundStyle(isSelected ? Theme.coolStart : Color.secondary)
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1)
+                                        .background(
+                                            Capsule(style: .continuous)
+                                                .fill(isSelected ? Theme.coolStart.opacity(0.16) : Color.primary.opacity(0.08))
+                                        )
+                                }
+                            }
+                            .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .frame(maxWidth: .infinity)
+                            .background {
+                                if isSelected {
                                     Capsule(style: .continuous)
-                                        .fill(isSelected ? Color.white.opacity(0.24) : Color.primary.opacity(0.08))
-                                )
+                                        .fill(Color.clear)
+                                        .glassEffect(.regular.tint(Theme.coolStart.opacity(0.18)).interactive(), in: Capsule())
+                                        .glassEffectID("activeTab", in: tabGlassNamespace)
+                                }
+                            }
+                            .contentShape(Capsule())
                         }
+                        .buttonStyle(.plain)
                     }
-                    .foregroundStyle(isSelected ? Color.white : Color.secondary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .frame(maxWidth: .infinity)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(
-                                isSelected
-                                    ? LinearGradient(
-                                        colors: [Theme.coolStart, Theme.coolEnd],
-                                        startPoint: .leading,
-                                        endPoint: .trailing
-                                    )
-                                    : LinearGradient(
-                                        colors: [Color.clear, Color.clear],
-                                        startPoint: .leading,
-                                        endPoint: .trailing
-                                    )
-                            )
-                    )
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .padding(4)
+                .glassEffect(.regular, in: Capsule())
             }
+            .padding(.horizontal, 14)
+            .padding(.top, 9)
+            .padding(.bottom, 6)
+        } else {
+            HStack(spacing: 5) {
+                ForEach(DashboardTab.allCases, id: \.self) { tab in
+                    let isSelected = viewModel.selectedTab == tab
+                    let badge = tabBadge(for: tab)
+
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            viewModel.selectedTab = tab
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: tabIcon(for: tab))
+                                .font(.system(size: 10.5, weight: .semibold))
+                            Text(Formatters.tabTitle(tab))
+                                .font(.caption.weight(isSelected ? .semibold : .medium))
+                                .lineLimit(1)
+                            if let badge {
+                                Text(badge)
+                                    .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                                    .monospacedDigit()
+                                    .foregroundStyle(isSelected ? Color.white : Color.secondary)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(
+                                        Capsule(style: .continuous)
+                                            .fill(isSelected ? Color.white.opacity(0.24) : Color.primary.opacity(0.08))
+                                    )
+                            }
+                        }
+                        .foregroundStyle(isSelected ? Color.white : Color.secondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(
+                                    isSelected
+                                        ? LinearGradient(
+                                            colors: [Theme.coolStart, Theme.coolEnd],
+                                            startPoint: .leading,
+                                            endPoint: .trailing
+                                        )
+                                        : LinearGradient(
+                                            colors: [Color.clear, Color.clear],
+                                            startPoint: .leading,
+                                            endPoint: .trailing
+                                        )
+                                )
+                        )
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(4)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.primary.opacity(0.055))
+            )
+            .padding(.horizontal, 14)
+            .padding(.top, 9)
+            .padding(.bottom, 6)
         }
-        .padding(4)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(0.055))
-        )
-        .padding(.horizontal, 14)
-        .padding(.top, 9)
-        .padding(.bottom, 6)
     }
 
     private func tabIcon(for tab: DashboardTab) -> String {
