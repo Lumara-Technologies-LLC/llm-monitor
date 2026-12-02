@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>LLMMonitor for macOS</title>
-  <meta name="description" content="A lightweight native macOS app with Liquid Glass styling for Apple Silicon GPUs, remote NVIDIA clusters, and cloud model limits.">
+  <meta name="description" content="A lightweight native macOS app with Liquid Glass styling for Apple Silicon GPUs, remote NVIDIA clusters, and 5-hour vs weekly cloud model limits.">
   <meta property="og:title" content="LLMMonitor for macOS">
-  <meta property="og:description" content="A lightweight native macOS app with Liquid Glass styling for Apple Silicon GPUs, remote NVIDIA clusters, and cloud model limits.">
+  <meta property="og:description" content="A lightweight native macOS app with Liquid Glass styling for Apple Silicon GPUs, remote NVIDIA clusters, and 5-hour vs weekly cloud model limits.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://llm-monitor.lumaratechnologies.com">
   <script type="importmap">
@@ -17,9 +17,7 @@
       }
     }
   </script>
-  <style>
-:root{--bg:#f7f6f2;--surface:rgba(255,255,255,0.82);--surface-solid:#ffffff;--surface-soft:rgba(241,239,234,0.84);--ink:#1d1d1f;--secondary:#6e6e73;--caption:#86868b;--blue:#0071e3;--blue-hover:#0077ed;--border:rgba(0,0,0,0.08);--border-subtle:rgba(0,0,0,0.06);--shadow-card:0 2px 12px rgba(0,0,0,0.03),0 14px 36px rgba(0,0,0,0.05);--shadow-stage:0 28px 70px rgba(0,0,0,0.10),0 2px 10px rgba(0,0,0,0.04);--shadow-popover:0 22px 54px rgba(0,0,0,0.16),0 0 0 0.5px rgba(0,0,0,0.10);--sans:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Helvetica Neue",sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,monospace}*{box-sizing:border-box}html{scroll-behavior:smooth}html,body{margin:0;padding:0;background-color:var(--bg);background-image:radial-gradient(960px 620px at 14% 4%,rgba(214,228,248,0.42),transparent 62%),radial-gradient(880px 580px at 88% 12%,rgba(232,223,207,0.48),transparent 60%),radial-gradient(760px 540px at 50% 88%,rgba(209,235,227,0.28),transparent 65%);color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;line-height:1.5;overflow-x:hidden}a{color:var(--blue);text-decoration:none}a:hover{text-decoration:underline}#scene-canvas{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}header{position:sticky;top:0;z-index:20;height:48px;background:rgba(247,246,242,0.78);backdrop-filter:saturate(180%) blur(22px);-webkit-backdrop-filter:saturate(180%) blur(22px);border-bottom:1px solid var(--border)}.nav-inner{max-width:980px;height:100%;margin:0 auto;padding:0 22px;display:flex;align-items:center;justify-content:space-between;gap:16px}.wordmark{font-size:16px;font-weight:600;letter-spacing:-0.02em;color:var(--ink)}.wordmark:hover{text-decoration:none}nav{display:flex;align-items:center;gap:22px;font-size:12.5px}nav a.nav-link{color:var(--ink);opacity:0.82;font-weight:400;transition:opacity 0.15s ease}nav a.nav-link:hover{opacity:1;text-decoration:none}.nav-pill{display:inline-flex;align-items:center;justify-content:center;background:var(--blue);color:#ffffff;font-size:12px;font-weight:500;padding:5px 13px;border-radius:980px;transition:background 0.15s ease}.nav-pill:hover{background:var(--blue-hover);text-decoration:none}@media (max-width:560px){nav{gap:14px}nav a.hide-xs{display:none}}main{position:relative;z-index:1}.container{max-width:980px;margin:0 auto;padding:0 22px}.hero{text-align:center;padding:82px 0 46px}h1{margin:0 auto 18px;max-width:720px;font-size:clamp(38px,5.8vw,62px);font-weight:600;letter-spacing:-0.032em;line-height:1.06;color:var(--ink)}.subtitle{margin:0 auto 28px;max-width:580px;font-size:20px;font-weight:400;line-height:1.42;letter-spacing:-0.012em;color:var(--secondary)}@media (max-width:640px){.hero{padding:52px 0 32px}.subtitle{font-size:17px}}.hero-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:18px;margin-bottom:16px}.btn-download{display:inline-flex;align-items:center;justify-content:center;background:var(--blue);color:#ffffff;font-size:16px;font-weight:500;letter-spacing:-0.01em;padding:12px 26px;border-radius:980px;box-shadow:0 8px 24px rgba(0,113,227,0.22);transition:background 0.15s ease,transform 0.15s ease}.btn-download:hover{background:var(--blue-hover);text-decoration:none;transform:translateY(-1px)}.hero-link{font-size:16px;font-weight:400;color:var(--blue);letter-spacing:-0.01em}.hero-meta{margin:0;font-size:13px;color:var(--caption);letter-spacing:-0.005em}.stage{max-width:820px;margin:44px auto 0}.mac-slice{position:relative;border-radius:22px;overflow:hidden;background:linear-gradient(145deg,rgba(239,235,226,0.88) 0%,rgba(229,224,213,0.84) 48%,rgba(216,222,232,0.86) 100%);backdrop-filter:saturate(160%) blur(24px);-webkit-backdrop-filter:saturate(160%) blur(24px);border:1px solid rgba(255,255,255,0.68);box-shadow:var(--shadow-stage);padding-bottom:36px}.mac-menubar{height:30px;padding:0 14px;background:rgba(255,255,255,0.68);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-bottom:1px solid rgba(0,0,0,0.06);display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--ink);user-select:none}.mb-left{display:flex;align-items:center;gap:14px;font-weight:500}.mb-apple{width:11px;height:11px;border-radius:3px;background:var(--ink);opacity:0.85}.mb-muted{font-weight:400;color:var(--secondary)}.mb-right{display:flex;align-items:center;gap:12px;font-variant-numeric:tabular-nums}.mb-status-pill{display:inline-flex;align-items:center;gap:6px;padding:2px 9px;border-radius:980px;background:rgba(0,113,227,0.12);color:#0058b0;font-weight:600;font-size:11.5px}.mb-status-dot{width:6px;height:6px;border-radius:50%;background:#28a745}.popover-anchor{display:flex;justify-content:center;padding:24px 18px 0}.popover-card{width:100%;max-width:450px;background:rgba(255,255,255,0.84);backdrop-filter:saturate(180%) blur(28px);-webkit-backdrop-filter:saturate(180%) blur(28px);border:1px solid rgba(255,255,255,0.75);border-radius:18px;box-shadow:var(--shadow-popover);padding:16px;text-align:left}.pop-head{display:flex;align-items:center;justify-content:space-between;padding-bottom:12px;border-bottom:1px solid rgba(0,0,0,0.06);margin-bottom:12px}.pop-title{font-size:13.5px;font-weight:600;letter-spacing:-0.01em;color:var(--ink)}.pop-state{font-size:11.5px;color:var(--caption);font-weight:500}.pop-rows{display:grid;gap:10px}.pop-row{background:rgba(245,244,240,0.78);border:1px solid rgba(0,0,0,0.04);border-radius:12px;padding:11px 13px}.pop-row-top{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:6px}.pop-label{font-size:12px;font-weight:600;color:var(--ink)}.pop-val{font-size:12px;color:var(--secondary);font-variant-numeric:tabular-nums}.bar-track{height:5px;border-radius:999px;background:rgba(0,0,0,0.08);overflow:hidden}.bar-fill{height:100%;border-radius:999px;background:var(--blue)}.bar-fill.green{background:#2f855a}.bar-fill.slate{background:#4b5563}.quota-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:2px}.quota-item-top{display:flex;justify-content:space-between;font-size:11.5px;color:var(--secondary);margin-bottom:5px;font-variant-numeric:tabular-nums}.quota-item-top strong{color:var(--ink);font-weight:600}section{padding-top:76px}.section-title{margin:0 0 24px;font-size:28px;font-weight:600;letter-spacing:-0.025em;color:var(--ink);text-align:center}.grid-3{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}.grid-2{display:grid;grid-template-columns:repeat(2,1fr);gap:18px}@media (max-width:780px){.grid-3,.grid-2{grid-template-columns:1fr}section{padding-top:54px}.section-title{font-size:24px}}.card{background:var(--surface);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border:1px solid rgba(255,255,255,0.78);border-radius:20px;padding:26px;box-shadow:var(--shadow-card)}.card h3{margin:0 0 8px;font-size:18px;font-weight:600;letter-spacing:-0.015em;color:var(--ink)}.card p{margin:0;font-size:15px;line-height:1.52;color:var(--secondary)}.code-wrap{position:relative;margin-top:16px;background:var(--surface-soft);border:1px solid var(--border-subtle);border-radius:12px;padding:14px 56px 14px 14px;overflow-x:auto}.code-wrap pre{margin:0;font-family:var(--mono);font-size:12px;line-height:1.6;color:var(--ink);white-space:pre}.copy-btn{position:absolute;top:10px;right:10px;background:var(--surface-solid);color:var(--secondary);border:1px solid var(--border);border-radius:8px;padding:4px 10px;font-family:var(--sans);font-size:11.5px;font-weight:500;cursor:pointer;transition:color 0.15s ease,border-color 0.15s ease}.copy-btn:hover{color:var(--ink);border-color:rgba(0,0,0,0.22)}.verify-wrap{padding-top:44px;text-align:center}details.checksums{display:inline-block;width:100%;max-width:720px;text-align:left;background:var(--surface);backdrop-filter:saturate(180%) blur(18px);-webkit-backdrop-filter:saturate(180%) blur(18px);border:1px solid rgba(255,255,255,0.75);border-radius:16px;padding:14px 18px;box-shadow:var(--shadow-card)}details.checksums summary{cursor:pointer;font-size:13.5px;font-weight:500;color:var(--secondary);list-style:none;display:flex;align-items:center;justify-content:space-between}details.checksums summary::-webkit-details-marker{display:none}details.checksums summary::after{content:"Show";font-size:12.5px;color:var(--blue)}details.checksums[open] summary::after{content:"Hide"}.hash-list{margin:14px 0 2px;padding:12px 0 0;border-top:1px solid var(--border-subtle);display:grid;gap:10px;font-size:12px}.hash-item{display:flex;flex-direction:column;gap:2px}.hash-name{font-weight:600;color:var(--ink)}.hash-val{font-family:var(--mono);color:var(--secondary);word-break:break-all}footer{position:relative;z-index:1;max-width:980px;margin:68px auto 0;padding:22px 22px 44px;border-top:1px solid var(--border);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;font-size:12.5px;color:var(--caption)}footer a{color:var(--secondary)}footer a:hover{color:var(--ink)}.footer-links{display:flex;gap:16px}
-  </style>
+  <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
   <canvas id="scene-canvas" aria-hidden="true"></canvas>
@@ -31,7 +29,7 @@
         <a class="nav-link hide-xs" href="#overview">Overview</a>
         <a class="nav-link" href="#install">Install</a>
         <a class="nav-link" href="https://github.com/Lumara-Technologies-LLC/llm-monitor" target="_blank" rel="noopener">GitHub</a>
-        <a class="nav-pill" href="https://github.com/Lumara-Technologies-LLC/llm-monitor/releases/download/v1.1.0/LLMMonitor-v1.1.0-macos-arm64.dmg">Download</a>
+        <a class="nav-pill" href="https://github.com/Lumara-Technologies-LLC/llm-monitor/releases/download/v1.2.0/LLMMonitor-v1.2.0-macos-arm64.dmg">Download</a>
       </nav>
     </div>
   </header>
@@ -39,25 +37,28 @@
   <main>
     <div class="container">
       <section class="hero" aria-label="Introduction">
-        <h1>Your GPUs and LLMs. Right in the menu bar.</h1>
-        <p class="subtitle">
-          A lightweight native macOS app with Liquid Glass styling for Apple Silicon GPUs, remote NVIDIA clusters, and cloud model limits.
-        </p>
-        <div class="hero-actions">
-          <a class="btn-download" href="https://github.com/Lumara-Technologies-LLC/llm-monitor/releases/download/v1.1.0/LLMMonitor-v1.1.0-macos-arm64.dmg">
-            Download for macOS
-          </a>
-          <a class="hero-link" href="https://github.com/Lumara-Technologies-LLC/llm-monitor/releases/download/v1.1.0/LLMMonitor-v1.1.0-macos-arm64.zip">
-            Download ZIP &rsaquo;
-          </a>
-          <a class="hero-link" href="https://github.com/Lumara-Technologies-LLC/llm-monitor" target="_blank" rel="noopener">
-            GitHub &rsaquo;
-          </a>
+        <div class="hero-copy">
+          <h1>Your GPUs and LLMs. Right in the menu bar.</h1>
+          <p class="subtitle">
+            A lightweight native macOS app with Liquid Glass styling for Apple Silicon GPUs, remote NVIDIA clusters, and 5-hour vs weekly cloud model limits.
+          </p>
+          <div class="hero-actions">
+            <a class="btn-download" href="https://github.com/Lumara-Technologies-LLC/llm-monitor/releases/download/v1.2.0/LLMMonitor-v1.2.0-macos-arm64.dmg">
+              Download for macOS
+            </a>
+            <a class="hero-link" href="https://github.com/Lumara-Technologies-LLC/llm-monitor/releases/download/v1.2.0/LLMMonitor-v1.2.0-macos-arm64.zip">
+              Download ZIP &rsaquo;
+            </a>
+            <a class="hero-link" href="https://github.com/Lumara-Technologies-LLC/llm-monitor" target="_blank" rel="noopener">
+              GitHub &rsaquo;
+            </a>
+          </div>
+          <p class="hero-meta">v1.2.0 &middot; macOS 14+ (Liquid Glass on 26+) &middot; Apple Silicon &middot; 1.9 MB &middot; MIT Open Source</p>
         </div>
-        <p class="hero-meta">v1.1.0 &middot; macOS 14+ (Liquid Glass on 26+) &middot; Apple Silicon &middot; 1.9 MB &middot; MIT Open Source</p>
 
         <div class="stage">
-          <div class="mac-slice" aria-label="LLMMonitor macOS menu bar and popover preview">
+          <p class="stage-hint">Interactive preview &middot; Click the menu bar pill, switch tabs, toggle the Floating HUD, or test a connection in Settings</p>
+          <div class="mac-slice" aria-label="Interactive LLMMonitor macOS demo">
             <div class="mac-menubar">
               <div class="mb-left">
                 <span class="mb-apple"></span>
@@ -65,54 +66,233 @@
                 <span class="mb-muted">Terminal</span>
               </div>
               <div class="mb-right">
-                <span class="mb-status-pill"><span class="mb-status-dot"></span> GPU 38%</span>
+                <button type="button" class="mb-btn active" id="demo-menubar-btn" title="Toggle LLMMonitor popover">
+                  <span class="mb-dot"></span>
+                  <span id="demo-mb-label">38%&middot;10G</span>
+                </button>
                 <span class="mb-muted">Tue 6:08 PM</span>
               </div>
             </div>
 
-            <div class="popover-anchor">
-              <div class="popover-card">
+            <div class="desktop-stage">
+              <div class="popover-card" id="demo-popover">
                 <div class="pop-head">
-                  <span class="pop-title">LLMMonitor</span>
-                  <span class="pop-state">Live &middot; 10s</span>
+                  <div class="pop-brand">
+                    <span class="pop-icon">LM</span>
+                    <div>
+                      <div style="display:flex;align-items:center;gap:6px;">
+                        <span class="pop-title">LLMMonitor</span>
+                        <span class="pop-pill-ok">All Systems Go</span>
+                      </div>
+                      <div class="pop-sub" id="demo-sync-time">Updated just now &middot; v1.2.0</div>
+                    </div>
+                  </div>
+                  <div class="pop-tools">
+                    <button type="button" class="icon-btn" id="demo-refresh-btn" title="Simulate live poll">Refresh</button>
+                    <button type="button" class="icon-btn on" id="demo-hud-btn" title="Toggle Floating HUD">HUD</button>
+                    <button type="button" class="icon-btn" id="demo-settings-btn" title="Open Settings preview">Settings</button>
+                  </div>
                 </div>
-                <div class="pop-rows">
-                  <div class="pop-row">
-                    <div class="pop-row-top">
-                      <span class="pop-label">Apple Silicon GPU</span>
-                      <span class="pop-val">38% &middot; Normal</span>
+
+                <div class="tab-bar" id="demo-tabs">
+                  <button type="button" class="tab-btn active" data-tab="overview">Overview</button>
+                  <button type="button" class="tab-btn" data-tab="local">Local</button>
+                  <button type="button" class="tab-btn" data-tab="fleet">GPUs &amp; Fleet</button>
+                  <button type="button" class="tab-btn" data-tab="cloud">Limits &amp; Cloud</button>
+                </div>
+
+                <!-- OVERVIEW -->
+                <div class="demo-panel active" data-panel="overview">
+                  <div class="sub-card">
+                    <div class="sub-head">
+                      <span class="sub-title">Apple Silicon &middot; M-Series</span>
+                      <span class="sub-meta" id="demo-local-meta">GPU 38% &middot; 28 / 64 GB &middot; Normal</span>
                     </div>
-                    <div class="bar-track">
-                      <div class="bar-fill green" style="width: 38%;"></div>
+                    <div class="bar-track"><div class="bar-fill green" id="demo-local-bar" style="width:38%;"></div></div>
+                    <div class="pill-row">
+                      <span class="mini-pill"><i></i>Cursor</span>
+                      <span class="mini-pill"><i></i>Claude</span>
+                      <span class="mini-pill"><i></i>Codex</span>
+                      <span class="mini-pill"><i></i>Antigravity</span>
                     </div>
                   </div>
 
-                  <div class="pop-row">
-                    <div class="pop-row-top">
-                      <span class="pop-label">Remote Cluster</span>
-                      <span class="pop-val">4x RTX 3090 &middot; 64 / 96 GB VRAM &middot; 54&deg;C</span>
+                  <div class="sub-card">
+                    <div class="sub-head">
+                      <span class="sub-title">Remote GPU Fleet &middot; 10 GPUs</span>
+                      <span class="sub-meta" id="demo-fleet-meta">142 / 264 GB VRAM &middot; 410W &middot; 54&deg;C</span>
                     </div>
-                    <div class="bar-track">
-                      <div class="bar-fill" style="width: 67%;"></div>
-                    </div>
+                    <div class="bar-track"><div class="bar-fill" id="demo-fleet-bar" style="width:54%;"></div></div>
                   </div>
 
-                  <div class="pop-row">
-                    <div class="pop-row-top">
-                      <span class="pop-label">Cloud Limits</span>
-                      <span class="pop-val">Remaining window</span>
+                  <div class="sub-card">
+                    <div class="sub-head">
+                      <span class="sub-title">Model Limits (5-Hour vs Weekly)</span>
+                      <span class="sub-meta">Read-only local telemetry</span>
                     </div>
-                    <div class="quota-pair">
-                      <div>
-                        <div class="quota-item-top"><strong>Claude</strong><span>84% left</span></div>
-                        <div class="bar-track"><div class="bar-fill green" style="width: 84%;"></div></div>
+                    <div class="quota-row">
+                      <div class="quota-top">
+                        <span class="quota-left"><span class="wbadge h5">5H 5-Hour</span><strong>Claude</strong></span>
+                        <span>Resets in 2h 14m <span class="rem-pill">84% left</span></span>
                       </div>
-                      <div>
-                        <div class="quota-item-top"><strong>Codex</strong><span>92% left</span></div>
-                        <div class="bar-track"><div class="bar-fill slate" style="width: 92%;"></div></div>
+                      <div class="bar-track"><div class="bar-fill" style="width:16%;"></div></div>
+                    </div>
+                    <div class="quota-row">
+                      <div class="quota-top">
+                        <span class="quota-left"><span class="wbadge d7">7D Weekly</span><strong>Claude</strong></span>
+                        <span>Resets in 4d 6h <span class="rem-pill warn">38% left</span></span>
                       </div>
+                      <div class="bar-track"><div class="bar-fill violet" style="width:62%;"></div></div>
+                    </div>
+                    <div class="quota-row">
+                      <div class="quota-top">
+                        <span class="quota-left"><span class="wbadge h5">5H 5-Hour</span><strong>Codex</strong></span>
+                        <span>Resets in 3h 40m <span class="rem-pill">92% left</span></span>
+                      </div>
+                      <div class="bar-track"><div class="bar-fill green" style="width:8%;"></div></div>
                     </div>
                   </div>
+                </div>
+
+                <!-- LOCAL -->
+                <div class="demo-panel" data-panel="local">
+                  <div class="sub-card">
+                    <div class="sub-head">
+                      <span class="sub-title">IOKit GPU &amp; Unified Memory</span>
+                      <span class="sub-meta">No sudo required</span>
+                    </div>
+                    <div class="quota-row">
+                      <div class="quota-top"><span>Device Utilization</span><strong id="demo-local-pct">38%</strong></div>
+                      <div class="bar-track"><div class="bar-fill green" id="demo-local-bar2" style="width:38%;"></div></div>
+                    </div>
+                    <div class="quota-row">
+                      <div class="quota-top"><span>Unified Memory (Nominal)</span><strong>28.4 / 64.0 GiB</strong></div>
+                      <div class="bar-track"><div class="bar-fill" style="width:44%;"></div></div>
+                    </div>
+                  </div>
+                  <div class="sub-card">
+                    <div class="sub-head">
+                      <span class="sub-title">Local Loopback Runtimes</span>
+                      <span class="sub-meta">127.0.0.1</span>
+                    </div>
+                    <div class="pill-row">
+                      <span class="mini-pill"><i></i>Ollama :11434</span>
+                      <span class="mini-pill"><i></i>LM Studio :1234</span>
+                      <span class="mini-pill"><i></i>MTPLX :8000</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- REMOTE FLEET -->
+                <div class="demo-panel" data-panel="fleet">
+                  <div class="gpu-grid">
+                    <div class="gpu-tile">
+                      <div class="gpu-top"><span>GPU 0 &middot; RTX A6000</span><span class="rem-pill">68%</span></div>
+                      <div class="bar-track"><div class="bar-fill" style="width:74%;"></div></div>
+                      <div class="gpu-stats"><span>35.5 / 48 GB</span><span>58&deg;C &middot; 165W</span></div>
+                    </div>
+                    <div class="gpu-tile">
+                      <div class="gpu-top"><span>GPU 1 &middot; RTX 3090</span><span class="rem-pill">42%</span></div>
+                      <div class="bar-track"><div class="bar-fill green" style="width:62%;"></div></div>
+                      <div class="gpu-stats"><span>14.8 / 24 GB</span><span>52&deg;C &middot; 120W</span></div>
+                    </div>
+                    <div class="gpu-tile">
+                      <div class="gpu-top"><span>GPU 2 &middot; RTX 3090</span><span class="rem-pill">51%</span></div>
+                      <div class="bar-track"><div class="bar-fill" style="width:66%;"></div></div>
+                      <div class="gpu-stats"><span>15.8 / 24 GB</span><span>54&deg;C &middot; 132W</span></div>
+                    </div>
+                    <div class="gpu-tile">
+                      <div class="gpu-top"><span>GPU 3 &middot; RTX 3090</span><span class="rem-pill">19%</span></div>
+                      <div class="bar-track"><div class="bar-fill green" style="width:31%;"></div></div>
+                      <div class="gpu-stats"><span>7.4 / 24 GB</span><span>44&deg;C &middot; 68W</span></div>
+                    </div>
+                  </div>
+                  <div class="sub-card">
+                    <div class="sub-head">
+                      <span class="sub-title">Active Fleet Services</span>
+                      <span class="sub-meta">LAN &amp; Tailscale</span>
+                    </div>
+                    <div class="pill-row">
+                      <span class="mini-pill"><i></i>vLLM :8000</span>
+                      <span class="mini-pill"><i></i>TabbyAPI :5000</span>
+                      <span class="mini-pill"><i></i>LiteLLM :4000</span>
+                      <span class="mini-pill"><i></i>DCGM :9400</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- CLOUD & LIMITS -->
+                <div class="demo-panel" data-panel="cloud">
+                  <div class="sub-card">
+                    <div class="sub-head">
+                      <span class="sub-title">Claude (Anthropic)</span>
+                      <span class="sub-meta">24h: 1.4M tok</span>
+                    </div>
+                    <div class="quota-row">
+                      <div class="quota-top"><span class="quota-left"><span class="wbadge h5">5H 5-Hour</span><span>Session window</span></span><span class="rem-pill">84% left</span></div>
+                      <div class="bar-track"><div class="bar-fill" style="width:16%;"></div></div>
+                    </div>
+                    <div class="quota-row">
+                      <div class="quota-top"><span class="quota-left"><span class="wbadge d7">7D Weekly</span><span>Weekly cap</span></span><span class="rem-pill warn">38% left</span></div>
+                      <div class="bar-track"><div class="bar-fill violet" style="width:62%;"></div></div>
+                    </div>
+                  </div>
+                  <div class="sub-card">
+                    <div class="sub-head">
+                      <span class="sub-title">OpenAI &amp; Codex</span>
+                      <span class="sub-meta">24h: 820k tok</span>
+                    </div>
+                    <div class="quota-row">
+                      <div class="quota-top"><span class="quota-left"><span class="wbadge h5">5H 5-Hour</span><span>Session window</span></span><span class="rem-pill">92% left</span></div>
+                      <div class="bar-track"><div class="bar-fill green" style="width:8%;"></div></div>
+                    </div>
+                    <div class="quota-row">
+                      <div class="quota-top"><span class="quota-left"><span class="wbadge d7">7D Weekly</span><span>Weekly cap</span></span><span class="rem-pill">71% left</span></div>
+                      <div class="bar-track"><div class="bar-fill violet" style="width:29%;"></div></div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- SETTINGS PREVIEW -->
+                <div class="demo-panel" data-panel="settings">
+                  <div class="sub-card settings-demo">
+                    <div class="sub-head">
+                      <span class="sub-title">Quick-Connect Presets &amp; Live Tester</span>
+                      <span class="sub-meta">Fail-closed allowlist</span>
+                    </div>
+                    <div class="preset-row" id="demo-presets">
+                      <button type="button" class="preset-btn" data-url="http://192.168.1.10:8000" data-msg="Connected · 3 models · 11 ms">vLLM</button>
+                      <button type="button" class="preset-btn" data-url="http://192.168.1.10:5000" data-msg="Connected · model: qwen-32b · 9 ms">TabbyAPI</button>
+                      <button type="button" class="preset-btn" data-url="http://192.168.1.10:11434" data-msg="Connected · 6 models · 8 ms">Ollama</button>
+                      <button type="button" class="preset-btn" data-url="http://192.168.1.10:4000" data-msg="Connected · 18 models · 14 ms">LiteLLM</button>
+                      <button type="button" class="preset-btn" data-url="http://192.168.1.10:9400/metrics" data-msg="Connected · 10 GPUs detected · 12 ms">DCGM</button>
+                    </div>
+                    <div class="test-bar">
+                      <input type="text" class="test-input" id="demo-test-url" value="http://192.168.1.10:9400/metrics" aria-label="Demo endpoint URL">
+                      <button type="button" class="test-go" id="demo-test-btn">Test</button>
+                    </div>
+                    <div class="test-out" id="demo-test-out">Click any preset and press Test to preview the connection probe.</div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- INTERACTIVE FLOATING HUD -->
+              <div class="hud-widget" id="demo-hud">
+                <div class="hud-head">
+                  <span style="display:flex;align-items:center;gap:6px;"><span class="mb-dot"></span>Floating HUD</span>
+                  <button type="button" class="icon-btn" id="demo-hud-mode" style="height:22px;padding:0 8px;">Compact</button>
+                </div>
+                <div class="hud-line"><span>Local</span><strong id="demo-hud-local">GPU 38% &middot; 28/64G</strong></div>
+                <div class="hud-line"><span>Fleet</span><strong id="demo-hud-fleet">10G 54% &middot; 410W &middot; 54&deg;C</strong></div>
+                <div class="hud-line">
+                  <span>Tightest</span>
+                  <span style="display:inline-flex;align-items:center;gap:4px;"><span class="wbadge d7">7D</span><span class="rem-pill warn">Claude 38%</span></span>
+                </div>
+                <div class="hud-expanded" id="demo-hud-extra">
+                  <div class="hud-line"><span class="quota-left"><span class="wbadge h5">5H</span>Claude</span><span>84% left</span></div>
+                  <div class="hud-line"><span class="quota-left"><span class="wbadge d7">7D</span>Claude</span><span>38% left</span></div>
+                  <div class="hud-line"><span class="quota-left"><span class="wbadge h5">5H</span>Codex</span><span>92% left</span></div>
+                  <div class="hud-line"><span class="quota-left"><span class="wbadge d7">7D</span>Codex</span><span>71% left</span></div>
                 </div>
               </div>
             </div>
@@ -132,8 +312,8 @@
             <p>Connect vLLM, TabbyAPI, Ollama, LiteLLM, Fleet Dashboard, or DCGM/Prometheus nodes from Settings with live connection testing and presets.</p>
           </div>
           <div class="card">
-            <h3>Cloud model limits</h3>
-            <p>Track 5-hour, 7-day, and monthly quotas across Claude Code, Codex, OpenCode, OMP, Cursor, and DeepSeek without reading API keys.</p>
+            <h3>5-hour &amp; weekly limits</h3>
+            <p>Clearly separated 5H session and 7D weekly rate-limit bars across Claude Code, Codex, OpenCode, OMP, Cursor, and DeepSeek without reading API keys.</p>
           </div>
         </div>
       </section>
@@ -143,7 +323,7 @@
         <div class="grid-2">
           <div class="card">
             <h3>Prebuilt app</h3>
-            <p>Drag <strong>LLMMonitor.app</strong> into <code>/Applications</code>. Because v1.1.0 is ad-hoc signed, clear macOS quarantine once before opening:</p>
+            <p>Drag <strong>LLMMonitor.app</strong> into <code>/Applications</code>. Because v1.2.0 is ad-hoc signed, clear macOS quarantine once before opening:</p>
             <div class="code-wrap">
               <button class="copy-btn" data-copy="xattr -cr /Applications/LLMMonitor.app&#10;open /Applications/LLMMonitor.app">Copy</button>
               <pre>xattr -cr /Applications/LLMMonitor.app
@@ -165,15 +345,15 @@ open build/LLMMonitor.app</pre>
 
         <div class="verify-wrap">
           <details class="checksums">
-            <summary>Release checksums (v1.1.0)</summary>
+            <summary>Release checksums (v1.2.0)</summary>
             <div class="hash-list">
               <div class="hash-item">
-                <span class="hash-name">LLMMonitor-v1.1.0-macos-arm64.dmg (1.9 MB)</span>
-                <span class="hash-val">10c3889a21d3f85569266343cd824589c9791cd1ac684eb50f6829eafa7680d6</span>
+                <span class="hash-name">LLMMonitor-v1.2.0-macos-arm64.dmg (1.9 MB)</span>
+                <span class="hash-val">cb37930fbdef9c39728d3d8cb2c0cb37bfbe0ba4696e4b19134572c29a7928b6</span>
               </div>
               <div class="hash-item">
-                <span class="hash-name">LLMMonitor-v1.1.0-macos-arm64.zip (1.4 MB)</span>
-                <span class="hash-val">c488849a2fa88c6bb376c93600a076e78934f324aecf8cdc78b90ed4fce642cc</span>
+                <span class="hash-name">LLMMonitor-v1.2.0-macos-arm64.zip (1.4 MB)</span>
+                <span class="hash-val">27952be9e0939c09ae103169355fce02042456dcd24b363cfddc4acaf8093333</span>
               </div>
             </div>
           </details>
@@ -191,282 +371,8 @@ open build/LLMMonitor.app</pre>
     </div>
   </footer>
 
-  <script>
-    document.querySelectorAll('.copy-btn').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const text = btn.getAttribute('data-copy');
-        try {
-          await navigator.clipboard.writeText(text);
-          const prev = btn.textContent;
-          btn.textContent = 'Copied';
-          setTimeout(() => { btn.textContent = prev; }, 1400);
-        } catch (_) {}
-      });
-    });
-  </script>
+  <script src="/demo.js" defer></script>
 
-  <script type="module">
-    import * as THREE from 'three';
-    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-
-    const canvas = document.getElementById('scene-canvas');
-    if (canvas) {
-      try {
-        const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-        renderer.setSize(window.innerWidth, window.innerHeight);
-        renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.08;
-
-        const scene = new THREE.Scene();
-        const pmrem = new THREE.PMREMGenerator(renderer);
-        scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-        pmrem.dispose();
-
-        const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
-        camera.position.set(0, 0, 14.5);
-
-        const keyLight = new THREE.DirectionalLight(0xffffff, 1.45);
-        keyLight.position.set(7, 10, 10);
-        scene.add(keyLight);
-
-        const coolRim = new THREE.DirectionalLight(0x9ec5ff, 1.05);
-        coolRim.position.set(-9, 5, 6);
-        scene.add(coolRim);
-
-        const warmFill = new THREE.DirectionalLight(0xffe9cf, 0.9);
-        warmFill.position.set(6, -6, 8);
-        scene.add(warmFill);
-
-        // Apple-style Liquid Glass, porcelain ceramic, and brushed titanium physical materials
-        const liquidGlassMat = new THREE.MeshPhysicalMaterial({
-          color: 0xeef5ff,
-          roughness: 0.12,
-          metalness: 0.04,
-          transmission: 0.72,
-          ior: 1.46,
-          thickness: 1.4,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.08,
-          envMapIntensity: 1.15
-        });
-
-        const warmGlassMat = new THREE.MeshPhysicalMaterial({
-          color: 0xf4ece0,
-          roughness: 0.16,
-          metalness: 0.05,
-          transmission: 0.58,
-          ior: 1.42,
-          thickness: 1.1,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.1,
-          envMapIntensity: 1.05
-        });
-
-        const titaniumMat = new THREE.MeshPhysicalMaterial({
-          color: 0xd8dce3,
-          roughness: 0.24,
-          metalness: 0.82,
-          clearcoat: 0.45,
-          clearcoatRoughness: 0.18,
-          envMapIntensity: 1.2
-        });
-
-        const appleBlueGlassMat = new THREE.MeshPhysicalMaterial({
-          color: 0x3b8eea,
-          roughness: 0.16,
-          metalness: 0.12,
-          transmission: 0.42,
-          ior: 1.45,
-          thickness: 0.9,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.08
-        });
-
-        const sageGlassMat = new THREE.MeshPhysicalMaterial({
-          color: 0x54b28d,
-          roughness: 0.18,
-          metalness: 0.08,
-          transmission: 0.46,
-          ior: 1.44,
-          thickness: 0.9,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.1
-        });
-
-        const pearlCeramicMat = new THREE.MeshPhysicalMaterial({
-          color: 0xfaf7f0,
-          roughness: 0.28,
-          metalness: 0.04,
-          clearcoat: 0.85,
-          clearcoatRoughness: 0.12
-        });
-
-        function createRoundedTile(width, height, radius, depth) {
-          const s = new THREE.Shape();
-          const x = -width / 2;
-          const y = -height / 2;
-          s.moveTo(x + radius, y);
-          s.lineTo(x + width - radius, y);
-          s.quadraticCurveTo(x + width, y, x + width, y + radius);
-          s.lineTo(x + width, y + height - radius);
-          s.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
-          s.lineTo(x + radius, y + height);
-          s.quadraticCurveTo(x, y + height, x, y + height - radius);
-          s.lineTo(x, y + radius);
-          s.quadraticCurveTo(x, y, x + radius, y);
-          const geo = new THREE.ExtrudeGeometry(s, {
-            depth,
-            bevelEnabled: true,
-            bevelSegments: 5,
-            steps: 1,
-            bevelSize: 0.055,
-            bevelThickness: 0.055
-          });
-          geo.center();
-          return geo;
-        }
-
-        const rig = new THREE.Group();
-        scene.add(rig);
-
-        const actors = [];
-        function addActor(object, pos, rot, spin, bobAmp, bobPhase) {
-          object.position.set(pos[0], pos[1], pos[2]);
-          object.rotation.set(rot[0], rot[1], rot[2]);
-          rig.add(object);
-          actors.push({ object, baseY: pos[1], baseX: pos[0], spin, bobAmp, bobPhase });
-        }
-
-        // 1. Hero Left: Sculptural Liquid Glass ribbon knot + companion pearl orb
-        const knot = new THREE.Mesh(new THREE.TorusKnotGeometry(1.12, 0.28, 150, 28, 2, 3), liquidGlassMat);
-        addActor(knot, [-6.1, 2.35, -1.6], [0.35, 0.5, 0.2], [0.0022, 0.0036, 0.0008], 0.24, 0.0);
-
-        const heroLeftOrb = new THREE.Mesh(new THREE.SphereGeometry(0.42, 40, 40), appleBlueGlassMat);
-        addActor(heroLeftOrb, [-4.35, 3.65, -2.8], [0, 0, 0], [0.002, 0.003, 0], 0.18, 1.3);
-
-        // 2. Hero Right: Layered Apple Silicon Compute Tiles + orbital titanium & blue glass rings
-        const tileStack = new THREE.Group();
-        const tileGeo = createRoundedTile(1.85, 1.85, 0.32, 0.14);
-        const tileTop = new THREE.Mesh(tileGeo, liquidGlassMat);
-        tileTop.position.z = 0.34;
-        const tileMid = new THREE.Mesh(tileGeo, titaniumMat);
-        tileMid.scale.set(0.92, 0.92, 0.85);
-        const tileBot = new THREE.Mesh(tileGeo, pearlCeramicMat);
-        tileBot.position.z = -0.34;
-        tileBot.scale.set(0.84, 0.84, 0.8);
-        const haloRing = new THREE.Mesh(new THREE.TorusGeometry(1.62, 0.048, 24, 96), appleBlueGlassMat);
-        haloRing.rotation.x = Math.PI * 0.42;
-        tileStack.add(tileTop, tileMid, tileBot, haloRing);
-        addActor(tileStack, [6.15, 2.1, -1.5], [0.45, -0.52, -0.18], [0.0014, 0.0032, 0.0006], 0.22, 2.1);
-
-        // 3. Mid-Left: Sculptural frosted capsule + sage glass sphere
-        const capsuleCluster = new THREE.Group();
-        const capMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 1.05, 18, 36), warmGlassMat);
-        const capRing = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.04, 20, 72), titaniumMat);
-        capRing.rotation.set(0.9, 0.4, 0);
-        const capOrb = new THREE.Mesh(new THREE.SphereGeometry(0.32, 36, 36), sageGlassMat);
-        capOrb.position.set(0.82, 0.52, 0.32);
-        capsuleCluster.add(capMesh, capRing, capOrb);
-        addActor(capsuleCluster, [-5.95, -2.55, -1.8], [0.2, 0.3, -0.45], [0.0018, -0.0028, 0.001], 0.25, 3.2);
-
-        // 4. Mid-Right: Precision dual orbital gyroscope with glass core
-        const gyro = new THREE.Group();
-        const outerRing = new THREE.Mesh(new THREE.TorusGeometry(1.42, 0.075, 24, 96), titaniumMat);
-        const innerRing = new THREE.Mesh(new THREE.TorusGeometry(1.02, 0.06, 22, 84), liquidGlassMat);
-        innerRing.rotation.set(Math.PI * 0.46, Math.PI * 0.2, 0);
-        const coreSphere = new THREE.Mesh(new THREE.SphereGeometry(0.46, 40, 40), warmGlassMat);
-        gyro.add(outerRing, innerRing, coreSphere);
-        addActor(gyro, [6.05, -2.9, -2.0], [0.3, -0.35, 0.2], [0.0026, -0.0022, 0.0014], 0.24, 4.4);
-
-        // 5. Lower Depth: Tactile Liquid Glass lenses & subtle pearl orbs
-        const lensGeo = new THREE.SphereGeometry(0.75, 42, 42);
-        const lowerLeftLens = new THREE.Mesh(lensGeo, liquidGlassMat);
-        lowerLeftLens.scale.set(1.25, 0.48, 1.25);
-        addActor(lowerLeftLens, [-5.3, -7.1, -2.2], [0.5, 0.2, 0.35], [0.0015, 0.0024, 0.0006], 0.2, 5.1);
-
-        const lowerRightTile = new THREE.Mesh(createRoundedTile(1.5, 1.5, 0.28, 0.16), sageGlassMat);
-        addActor(lowerRightTile, [5.4, -7.4, -2.4], [-0.4, 0.5, 0.2], [0.0018, -0.0026, 0.0009], 0.22, 1.9);
-
-        // Ambient smooth glass bokeh orbs across depth field
-        const orbGroup = new THREE.Group();
-        const smallOrbGeo = new THREE.SphereGeometry(1, 24, 24);
-        const orbMats = [pearlCeramicMat, liquidGlassMat, titaniumMat, appleBlueGlassMat, sageGlassMat];
-        const orbSeeds = [
-          [-3.2, 1.1, -5.5, 0.18], [3.5, 4.1, -5.2, 0.16], [-7.8, -0.4, -4.4, 0.24],
-          [7.9, 0.1, -4.8, 0.22], [-2.9, -4.8, -5.8, 0.19], [3.1, -5.3, -5.4, 0.17],
-          [-7.4, -5.2, -5.0, 0.21], [7.3, -5.1, -4.6, 0.20], [0.4, 4.6, -6.2, 0.15],
-          [-1.6, -8.2, -5.6, 0.18], [2.4, -8.6, -5.2, 0.16], [7.6, 3.8, -5.4, 0.19]
-        ];
-        orbSeeds.forEach((seed, idx) => {
-          const orb = new THREE.Mesh(smallOrbGeo, orbMats[idx % orbMats.length]);
-          orb.position.set(seed[0], seed[1], seed[2]);
-          orb.scale.setScalar(seed[3]);
-          orbGroup.add(orb);
-        });
-        rig.add(orbGroup);
-
-        let targetX = 0;
-        let targetY = 0;
-        let currentX = 0;
-        let currentY = 0;
-        let currentScroll = 0;
-
-        window.addEventListener('pointermove', (e) => {
-          targetX = ((e.clientX / Math.max(window.innerWidth, 1)) - 0.5) * 1.4;
-          targetY = -((e.clientY / Math.max(window.innerHeight, 1)) - 0.5) * 0.9;
-        }, { passive: true });
-
-        const handleResize = () => {
-          const w = window.innerWidth;
-          const h = window.innerHeight;
-          camera.aspect = w / h;
-          camera.updateProjectionMatrix();
-          renderer.setSize(w, h);
-          const narrowScale = w < 900 ? 0.72 : 1.0;
-          rig.scale.setScalar(narrowScale);
-        };
-        handleResize();
-        window.addEventListener('resize', handleResize);
-
-        let t = 0;
-        function animate() {
-          t += 0.011;
-          currentX += (targetX - currentX) * 0.045;
-          currentY += (targetY - currentY) * 0.045;
-
-          const maxScroll = Math.max(document.documentElement.scrollHeight - window.innerHeight, 1);
-          const scrollNorm = Math.min(Math.max(window.scrollY / maxScroll, 0), 1);
-          currentScroll += (scrollNorm - currentScroll) * 0.06;
-
-          rig.position.x = currentX * 0.65;
-          rig.position.y = currentY * 0.45 + currentScroll * 6.8;
-          rig.rotation.y = currentX * 0.09;
-          rig.rotation.x = -currentY * 0.06;
-
-          keyLight.position.x = 7 + currentX * 3.5;
-          keyLight.position.y = 10 + currentY * 2.5;
-
-          for (const a of actors) {
-            a.object.rotation.x += a.spin[0];
-            a.object.rotation.y += a.spin[1];
-            a.object.rotation.z += a.spin[2];
-            a.object.position.y = a.baseY + Math.sin(t + a.bobPhase) * a.bobAmp;
-          }
-          orbGroup.rotation.y = t * 0.03;
-
-          renderer.render(scene, camera);
-          if (!reducedMotion) {
-            requestAnimationFrame(animate);
-          }
-        }
-
-        animate();
-      } catch (_) {
-        // Gracefully fall back to the warm eggshell CSS gradient if WebGL is unavailable.
-      }
-    }
-  </script>
+  <script type="module" src="/scene.js"></script>
 </body>
 </html>
