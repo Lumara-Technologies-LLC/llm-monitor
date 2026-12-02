@@ -3,12 +3,51 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>LLMMonitor for macOS</title>
-  <meta name="description" content="A lightweight native macOS app with Liquid Glass styling for Apple Silicon GPUs, remote NVIDIA clusters, and 5-hour vs weekly cloud model limits.">
-  <meta property="og:title" content="LLMMonitor for macOS">
-  <meta property="og:description" content="A lightweight native macOS app with Liquid Glass styling for Apple Silicon GPUs, remote NVIDIA clusters, and 5-hour vs weekly cloud model limits.">
+  <title>LLMMonitor for macOS — Apple Silicon, GPU Clusters &amp; AI Quota Monitor</title>
+  <meta name="description" content="Native macOS menu bar app for Apple Silicon GPUs, remote NVIDIA clusters, live electricity cost per kWh, and 5H/7D cloud quota pace with reset alerts. Free &amp; open source.">
+  <meta name="theme-color" content="#f7f6f2">
+  <link rel="canonical" href="https://llm-monitor.lumaratechnologies.com/">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <meta property="og:site_name" content="LLMMonitor">
+  <meta property="og:title" content="LLMMonitor for macOS — Your GPUs &amp; LLMs in the Menu Bar">
+  <meta property="og:description" content="Monitor Apple Silicon GPUs, remote NVIDIA clusters, live electricity cost ($/hr), and 5H/7D Claude &amp; Codex quota pace with reset alerts. Built in Swift 6, zero API keys.">
   <meta property="og:type" content="website">
-  <meta property="og:url" content="https://llm-monitor.lumaratechnologies.com">
+  <meta property="og:url" content="https://llm-monitor.lumaratechnologies.com/">
+  <meta property="og:image" content="https://llm-monitor.lumaratechnologies.com/og-image.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="LLMMonitor macOS menu bar app showing Apple Silicon GPU gauge, remote NVIDIA fleet wattage and electricity cost, Best Route Now, and 5H/7D quota pace bars.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="LLMMonitor for macOS — Your GPUs &amp; LLMs in the Menu Bar">
+  <meta name="twitter:description" content="Apple Silicon GPUs, remote NVIDIA clusters, live electricity cost per kWh, and 5H/7D cloud quota pace with reset alerts in one fast Swift 6 app.">
+  <meta name="twitter:image" content="https://llm-monitor.lumaratechnologies.com/og-image.png">
+  <meta name="twitter:image:alt" content="LLMMonitor macOS menu bar dashboard preview card">
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      "name": "LLMMonitor",
+      "operatingSystem": "macOS 14+",
+      "applicationCategory": "DeveloperApplication",
+      "softwareVersion": "1.3.0",
+      "url": "https://llm-monitor.lumaratechnologies.com/",
+      "image": "https://llm-monitor.lumaratechnologies.com/og-image.png",
+      "description": "Native macOS menu bar app and floating HUD for Apple Silicon GPUs, remote NVIDIA clusters, live GPU power cost, and 5H/7D AI model quota pace.",
+      "license": "https://opensource.org/licenses/MIT",
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD"
+      },
+      "author": {
+        "@type": "Organization",
+        "name": "Lumara Technologies LLC",
+        "url": "https://lumaratechnologies.com"
+      }
+    }
+  </script>
   <script type="importmap">
     {
       "imports": {
@@ -17,7 +56,7 @@
       }
     }
   </script>
-  <link rel="stylesheet" href="/styles.css?v=1.2.1-ui">
+  <link rel="stylesheet" href="/styles.css?v=1.3.0">
 </head>
 <body>
   <canvas id="scene-canvas" aria-hidden="true"></canvas>
@@ -59,7 +98,7 @@
         <a class="nav-link hide-xs" href="#overview">Overview</a>
         <a class="nav-link" href="#install">Install</a>
         <a class="nav-link" href="https://github.com/Lumara-Technologies-LLC/llm-monitor" target="_blank" rel="noopener">GitHub</a>
-        <a class="nav-pill" href="https://github.com/Lumara-Technologies-LLC/llm-monitor/releases/download/v1.2.1/LLMMonitor-v1.2.1-macos-arm64.dmg">Download</a>
+        <a class="nav-pill" href="https://github.com/Lumara-Technologies-LLC/llm-monitor/releases/download/v1.3.0/LLMMonitor-v1.3.0-macos-arm64.dmg">Download</a>
       </nav>
     </div>
   </header>
@@ -70,24 +109,24 @@
         <div class="hero-copy">
           <h1>Your GPUs and LLMs. Right in the menu bar.</h1>
           <p class="subtitle">
-            A lightweight native macOS app with Liquid Glass styling for Apple Silicon GPUs, remote NVIDIA clusters, and 5-hour vs weekly cloud model limits.
+            A lightweight native macOS app with Liquid Glass styling for Apple Silicon GPUs, remote NVIDIA clusters, quota pace markers with reset alerts, and Best Route Now recommendations.
           </p>
           <div class="hero-actions">
-            <a class="btn-download" href="https://github.com/Lumara-Technologies-LLC/llm-monitor/releases/download/v1.2.1/LLMMonitor-v1.2.1-macos-arm64.dmg">
+            <a class="btn-download" href="https://github.com/Lumara-Technologies-LLC/llm-monitor/releases/download/v1.3.0/LLMMonitor-v1.3.0-macos-arm64.dmg">
               Download for macOS
             </a>
-            <a class="hero-link" href="https://github.com/Lumara-Technologies-LLC/llm-monitor/releases/download/v1.2.1/LLMMonitor-v1.2.1-macos-arm64.zip">
+            <a class="hero-link" href="https://github.com/Lumara-Technologies-LLC/llm-monitor/releases/download/v1.3.0/LLMMonitor-v1.3.0-macos-arm64.zip">
               Download ZIP &rsaquo;
             </a>
             <a class="hero-link" href="https://github.com/Lumara-Technologies-LLC/llm-monitor" target="_blank" rel="noopener">
               GitHub &rsaquo;
             </a>
           </div>
-          <p class="hero-meta">v1.2.1 &middot; macOS 14+ (Liquid Glass on 26+) &middot; Apple Silicon &middot; 2.0 MB &middot; Low Idle CPU &amp; Low Power Mode Aware &middot; Zero Dependencies</p>
+          <p class="hero-meta">v1.3.0 &middot; macOS 14+ (Liquid Glass on 26+) &middot; Apple Silicon &middot; 2.1 MB &middot; E-Core Polling &amp; Zero-Lag HUD &middot; Zero Dependencies</p>
         </div>
 
         <div class="stage">
-          <p class="stage-hint">Interactive preview &middot; Click the menu bar pill, pop out the window, expand Signals, toggle the Floating HUD, or test a node in Settings</p>
+          <p class="stage-hint">Interactive preview &middot; Click All Systems Go &middot; 6/6, copy Best Route Now, inspect Quota Pace ticks, toggle the Floating HUD, or preview a Reset Alert in Settings</p>
           <div class="mac-slice" aria-label="Interactive LLMMonitor macOS demo">
             <div class="mac-menubar">
               <div class="mb-left">
@@ -106,6 +145,27 @@
                 </button>
                 <span class="mb-muted">Tue 6:08 PM</span>
               </div>
+            </div>
+
+            <!-- macOS Proactive Reset Alert Preview Banner -->
+            <div class="alert-toast" id="demo-alert-toast" role="status" aria-live="polite" aria-hidden="true">
+              <span class="alert-toast-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="6" y="6" width="12" height="12" rx="2.5"></rect>
+                  <rect x="9.5" y="9.5" width="5" height="5" rx="1" fill="currentColor" stroke="none"></rect>
+                  <path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"></path>
+                </svg>
+              </span>
+              <div class="alert-toast-body">
+                <div class="alert-toast-head">
+                  <span class="alert-toast-title">Claude 5H quota reset</span>
+                  <span class="alert-toast-time">now</span>
+                </div>
+                <div class="alert-toast-msg">Back to 100% left, ready to run</div>
+              </div>
+              <button type="button" class="alert-toast-close" id="demo-alert-close" aria-label="Dismiss notification">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"></path></svg>
+              </button>
             </div>
 
             <div class="desktop-stage">
@@ -130,13 +190,14 @@
                     <div class="pop-brand-text">
                       <div class="pop-title-row">
                         <span class="pop-title">LLMMonitor</span>
-                        <span class="pop-pill-ok">
+                        <button type="button" class="pop-pill-ok signals-pill-btn" id="demo-signals-toggle" aria-expanded="false" title="Toggle collector signals & latency">
                           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M12 2l2.4 2.4 3.4-.3.9 3.3 2.9 1.7-1.2 3.1 1.2 3.1-2.9 1.7-.9 3.3-3.4-.3L12 22l-2.4-2.4-3.4.3-.9-3.3-2.9-1.7 1.2-3.1-1.2-3.1 2.9-1.7.9-3.3 3.4.3L12 2z"></path>
                             <path d="M9 12.2l2 2 4-4.2"></path>
                           </svg>
-                          All Systems Go
-                        </span>
+                          <span>All Systems Go &middot; 6/6</span>
+                          <span class="signals-pill-chev" aria-hidden="true">&#9662;</span>
+                        </button>
                       </div>
                       <div class="pop-sub" id="demo-sync-time">Updated just now</div>
                     </div>
@@ -147,13 +208,6 @@
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M21 12a9 9 0 1 1-2.64-6.36"></path>
                         <path d="M21 3v6h-6"></path>
-                      </svg>
-                    </button>
-                    <button type="button" class="glass-circle-btn" id="demo-popout-btn" title="Open in Window" aria-label="Toggle Pop-out Window">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                        <rect x="3" y="4" width="18" height="16" rx="3"></rect>
-                        <path d="M3 9h18"></path>
-                        <path d="M13 14h4M15 12v4"></path>
                       </svg>
                     </button>
                     <button type="button" class="glass-circle-btn on" id="demo-hud-btn" title="Hide Floating HUD" aria-label="Toggle Floating HUD">
@@ -177,12 +231,20 @@
                     </button>
 
                     <div class="more-menu" id="demo-more-menu" role="menu">
-                      <button type="button" class="more-menu-item" data-menu-action="refresh" role="menuitem"><span>Refresh Now</span><span>&#8984;R</span></button>
                       <button type="button" class="more-menu-item" data-menu-action="popout" id="demo-menu-popout" role="menuitem"><span>Open Dashboard Window</span><span>&#8984;D</span></button>
-                      <button type="button" class="more-menu-item" data-menu-action="hud" id="demo-menu-hud" role="menuitem"><span>Hide Floating HUD</span><span>&#8984;W</span></button>
-                      <div class="more-menu-sep"></div>
-                      <button type="button" class="more-menu-item" data-menu-action="settings" role="menuitem"><span>Settings...</span><span>&#8984;,</span></button>
                     </div>
+                  </div>
+                </div>
+
+                <!-- Inline Collapsible Signals Drawer (toggled by header status pill) -->
+                <div class="signals-drawer" id="demo-signals-strip">
+                  <div class="signals-list" id="demo-signals-list">
+                    <span class="signal-chip"><span class="status-dot online"></span>Apple Silicon GPU <span class="sig-ms">1ms</span></span>
+                    <span class="signal-chip"><span class="status-dot online"></span>Fleet Dashboard <span class="sig-ms">14ms</span></span>
+                    <span class="signal-chip"><span class="status-dot online"></span>Fleet GPU Nodes <span class="sig-ms">18ms</span></span>
+                    <span class="signal-chip"><span class="status-dot online"></span>Claude Bridge</span>
+                    <span class="signal-chip"><span class="status-dot online"></span>Codex Sessions</span>
+                    <span class="signal-chip"><span class="status-dot online"></span>Cloud API Reachability <span class="sig-ms">42ms</span></span>
                   </div>
                 </div>
 
@@ -227,27 +289,40 @@
                   </div>
                 </div>
 
-                <!-- Collapsible Signals Strip -->
-                <div class="signals-strip" id="demo-signals-strip">
-                  <button type="button" class="signals-toggle" id="demo-signals-toggle" aria-expanded="false">
-                    <span class="signals-label">Signals</span>
-                    <span class="signal-count-pill"><span class="status-dot online"></span>6 online</span>
-                    <span class="signals-chevron">&#9662;</span>
-                  </button>
-                  <div class="signals-list" id="demo-signals-list">
-                    <span class="signal-chip"><span class="status-dot online"></span>Apple Silicon GPU <span class="sig-ms">1ms</span></span>
-                    <span class="signal-chip"><span class="status-dot online"></span>Fleet Dashboard <span class="sig-ms">14ms</span></span>
-                    <span class="signal-chip"><span class="status-dot online"></span>Fleet GPU Nodes <span class="sig-ms">18ms</span></span>
-                    <span class="signal-chip"><span class="status-dot online"></span>Claude Bridge</span>
-                    <span class="signal-chip"><span class="status-dot online"></span>Codex Sessions</span>
-                    <span class="signal-chip"><span class="status-dot online"></span>Cloud API Reachability <span class="sig-ms">42ms</span></span>
-                  </div>
-                </div>
-
                 <!-- Dashboard Body -->
                 <div class="pop-body" id="demo-pop-body">
                   <!-- OVERVIEW TAB -->
                   <div class="demo-panel active" data-panel="overview">
+                    <!-- Best Route Now + Est. Savings Banner -->
+                    <div class="route-banner" aria-label="Best Route Now recommendation">
+                      <div class="route-banner-top">
+                        <span class="route-icon" aria-hidden="true">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"></path>
+                          </svg>
+                        </span>
+                        <div class="route-primary">
+                          <span class="route-kicker">Best now:</span>
+                          <strong class="route-name">Codex 5H</strong>
+                          <span class="route-meta">(92% left &middot; On pace)</span>
+                        </div>
+                        <span class="savings-pill">Est. $14.80 saved/24h</span>
+                      </div>
+                      <div class="route-banner-bottom">
+                        <span class="runner-up-chip">
+                          <span class="status-dot online"></span>
+                          Ollama &middot; qwen3:32b (Free)
+                        </span>
+                        <button type="button" class="route-copy-btn" id="demo-copy-route-btn" data-route="codex --model gpt-5.3-codex # 92% 5H left · runner-up: http://127.0.0.1:11434 (qwen3:32b)" title="Copy recommended route/endpoint">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                          </svg>
+                          <span id="demo-copy-route-lbl">Copy</span>
+                        </button>
+                      </div>
+                    </div>
+
                     <div class="hero-two-col">
                       <!-- This Mac Hero Card -->
                       <div class="sec-card clickable" data-jump-tab="local" role="button" tabindex="0">
@@ -352,6 +427,7 @@
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 14.76V5a2 2 0 1 0-4 0v9.76a4 4 0 1 0 4 0z"></path></svg>
                                 58&deg;C
                               </span>
+                              <span class="micro-pill cool" id="ov-fleet-cost" title="$1.66/d · ~$50/mo @ 16.84¢/kWh">$0.07/hr</span>
                             </div>
                           </div>
                         </div>
@@ -407,10 +483,19 @@
                           </svg>
                         </span>
                         <div class="sec-titles">
-                          <div class="sec-title">Model Limits &amp; Quotas</div>
+                          <div class="sec-title">Model Limits &amp; Quota Pace</div>
                           <div class="sec-sub">24h: 148 req &middot; 2.2M tok &middot; $4.18</div>
                         </div>
-                        <button type="button" class="sec-link" data-jump-tab="cloud">View all limits</button>
+                        <div class="sec-trail">
+                          <button type="button" class="alert-preview-btn" id="demo-preview-alert-btn" title="Preview native macOS reset alert">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                              <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                              <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+                            </svg>
+                            <span>Test Alert</span>
+                          </button>
+                          <button type="button" class="sec-link" data-jump-tab="cloud">All limits</button>
+                        </div>
                       </div>
 
                       <div class="quota-list">
@@ -421,10 +506,11 @@
                             </span>
                             <div class="overview-quota-info">
                               <div class="overview-quota-name-row">
-                                <span class="overview-quota-name">Claude (Anthropic)</span>
-                                <span class="count-chip">+1</span>
+                                <span class="overview-quota-name">Claude</span>
+                                <span class="wbadge d7 compact">7D</span>
+                                <span class="pace-pill hot">Hot &middot; ~1d 14h early</span>
                               </div>
-                              <div class="overview-quota-sub">7D Weekly</div>
+                              <div class="overview-quota-sub">62% used &middot; pace at 39%</div>
                             </div>
                             <div class="overview-quota-right">
                               <span class="rem-pill warn">38% left</span>
@@ -432,7 +518,36 @@
                             </div>
                           </div>
                           <div class="indented-bar">
-                            <div class="bar-track"><div class="bar-fill warm" style="width:62%;"></div></div>
+                            <div class="bar-track with-pace">
+                              <div class="bar-fill warm" style="width:62%;"></div>
+                              <span class="pace-tick" style="left:39%;" title="Elapsed window pace: 39%"></span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div class="overview-quota-row" data-jump-tab="cloud" role="button" tabindex="0">
+                          <div class="overview-quota-head">
+                            <span class="vendor-badge claude" aria-hidden="true">
+                              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2L12 2z"></path></svg>
+                            </span>
+                            <div class="overview-quota-info">
+                              <div class="overview-quota-name-row">
+                                <span class="overview-quota-name">Claude</span>
+                                <span class="wbadge h5 compact">5H</span>
+                                <span class="pace-pill ok">On pace &middot; +39%</span>
+                              </div>
+                              <div class="overview-quota-sub">16% used &middot; pace at 55%</div>
+                            </div>
+                            <div class="overview-quota-right">
+                              <span class="rem-pill">84% left</span>
+                              <span class="reset-txt">Resets in 2h 14m</span>
+                            </div>
+                          </div>
+                          <div class="indented-bar">
+                            <div class="bar-track with-pace">
+                              <div class="bar-fill" style="width:16%;"></div>
+                              <span class="pace-tick" style="left:55%;" title="Elapsed window pace: 55%"></span>
+                            </div>
                           </div>
                         </div>
 
@@ -443,10 +558,37 @@
                             </span>
                             <div class="overview-quota-info">
                               <div class="overview-quota-name-row">
-                                <span class="overview-quota-name">OpenAI &amp; Codex</span>
-                                <span class="count-chip">+1</span>
+                                <span class="overview-quota-name">Codex</span>
+                                <span class="wbadge h5 compact">5H</span>
+                                <span class="pace-pill ok">On pace &middot; +19%</span>
                               </div>
-                              <div class="overview-quota-sub">7D Weekly</div>
+                              <div class="overview-quota-sub">8% used &middot; pace at 27%</div>
+                            </div>
+                            <div class="overview-quota-right">
+                              <span class="rem-pill">92% left</span>
+                              <span class="reset-txt">Resets in 3h 40m</span>
+                            </div>
+                          </div>
+                          <div class="indented-bar">
+                            <div class="bar-track with-pace">
+                              <div class="bar-fill" style="width:8%;"></div>
+                              <span class="pace-tick" style="left:27%;" title="Elapsed window pace: 27%"></span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div class="overview-quota-row" data-jump-tab="cloud" role="button" tabindex="0">
+                          <div class="overview-quota-head">
+                            <span class="vendor-badge openai" aria-hidden="true">
+                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="7"></circle><path d="M12 5v14M5 12h14"></path></svg>
+                            </span>
+                            <div class="overview-quota-info">
+                              <div class="overview-quota-name-row">
+                                <span class="overview-quota-name">Codex</span>
+                                <span class="wbadge d7 compact">7D</span>
+                                <span class="pace-pill ok">On pace &middot; +10%</span>
+                              </div>
+                              <div class="overview-quota-sub">29% used &middot; pace at 39%</div>
                             </div>
                             <div class="overview-quota-right">
                               <span class="rem-pill">71% left</span>
@@ -454,28 +596,10 @@
                             </div>
                           </div>
                           <div class="indented-bar">
-                            <div class="bar-track"><div class="bar-fill" style="width:29%;"></div></div>
-                          </div>
-                        </div>
-
-                        <div class="overview-quota-row" data-jump-tab="cloud" role="button" tabindex="0">
-                          <div class="overview-quota-head">
-                            <span class="vendor-badge antigravity" aria-hidden="true">
-                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="2.2" fill="currentColor"></circle><ellipse cx="12" cy="12" rx="9" ry="4" transform="rotate(35 12 12)"></ellipse><ellipse cx="12" cy="12" rx="9" ry="4" transform="rotate(-35 12 12)"></ellipse></svg>
-                            </span>
-                            <div class="overview-quota-info">
-                              <div class="overview-quota-name-row">
-                                <span class="overview-quota-name">Antigravity (Gemini &amp; 3P)</span>
-                              </div>
-                              <div class="overview-quota-sub">5H Session</div>
+                            <div class="bar-track with-pace">
+                              <div class="bar-fill" style="width:29%;"></div>
+                              <span class="pace-tick" style="left:39%;" title="Elapsed window pace: 39%"></span>
                             </div>
-                            <div class="overview-quota-right">
-                              <span class="rem-pill">88% left</span>
-                              <span class="reset-txt">Resets in 1h 45m</span>
-                            </div>
-                          </div>
-                          <div class="indented-bar">
-                            <div class="bar-track"><div class="bar-fill" style="width:12%;"></div></div>
                           </div>
                         </div>
                       </div>
@@ -809,14 +933,25 @@
 
                   <!-- LIMITS & CLOUD TAB -->
                   <div class="demo-panel" data-panel="cloud">
+                    <!-- Compact 1-Line Cloud KPI Ribbon -->
+                    <div class="cloud-kpi-ribbon" aria-label="Cloud usage summary">
+                      <span class="kpi-ribbon-pill"><strong>$4.18</strong> today</span>
+                      <span class="kpi-ribbon-sep" aria-hidden="true">&middot;</span>
+                      <span class="kpi-ribbon-pill"><strong>$22.40</strong> 7d</span>
+                      <span class="kpi-ribbon-sep" aria-hidden="true">&middot;</span>
+                      <span class="kpi-ribbon-pill"><strong>2.2M</strong> tok</span>
+                      <span class="kpi-ribbon-sep" aria-hidden="true">&middot;</span>
+                      <span class="kpi-ribbon-pill"><strong>148</strong> req</span>
+                    </div>
+
                     <div class="sec-card">
                       <div class="sec-head">
                         <span class="sec-icon cool" aria-hidden="true">
                           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 14l4-4"></path><path d="M3.34 19a10 10 0 1 1 17.32 0"></path></svg>
                         </span>
                         <div class="sec-titles">
-                          <div class="sec-title">Model Limits &amp; Quotas</div>
-                          <div class="sec-sub">3 providers &middot; 5 windows</div>
+                          <div class="sec-title">Model Limits &amp; Quota Pace</div>
+                          <div class="sec-sub">3 providers &middot; 5 windows &middot; vertical tick marks steady pace</div>
                         </div>
                         <div class="sec-trail">
                           <span class="wbadge h5">5H Session</span>
@@ -838,16 +973,24 @@
                           <div class="quota-progress-row">
                             <div class="quota-progress-top">
                               <span class="wbadge h5">5H 5-Hour</span>
+                              <span class="pace-pill ok">On pace &middot; +39%</span>
                               <span class="quota-progress-right"><span class="reset-txt">Resets in 2h 14m</span><span class="rem-pill">84% left</span></span>
                             </div>
-                            <div class="bar-track"><div class="bar-fill" style="width:16%;"></div></div>
+                            <div class="bar-track with-pace">
+                              <div class="bar-fill" style="width:16%;"></div>
+                              <span class="pace-tick" style="left:55%;" title="Elapsed window pace: 55%"></span>
+                            </div>
                           </div>
                           <div class="quota-progress-row">
                             <div class="quota-progress-top">
                               <span class="wbadge d7">7D Weekly</span>
+                              <span class="pace-pill hot">Hot &middot; ~1d 14h early</span>
                               <span class="quota-progress-right"><span class="reset-txt">Resets in 4d 6h</span><span class="rem-pill warn">38% left</span></span>
                             </div>
-                            <div class="bar-track"><div class="bar-fill warm" style="width:62%;"></div></div>
+                            <div class="bar-track with-pace">
+                              <div class="bar-fill warm" style="width:62%;"></div>
+                              <span class="pace-tick" style="left:39%;" title="Elapsed window pace: 39%"></span>
+                            </div>
                           </div>
                         </div>
                       </div>
@@ -868,16 +1011,24 @@
                           <div class="quota-progress-row">
                             <div class="quota-progress-top">
                               <span class="wbadge h5">5H 5-Hour</span>
+                              <span class="pace-pill ok">On pace &middot; +19%</span>
                               <span class="quota-progress-right"><span class="reset-txt">Resets in 3h 40m</span><span class="rem-pill">92% left</span></span>
                             </div>
-                            <div class="bar-track"><div class="bar-fill" style="width:8%;"></div></div>
+                            <div class="bar-track with-pace">
+                              <div class="bar-fill" style="width:8%;"></div>
+                              <span class="pace-tick" style="left:27%;" title="Elapsed window pace: 27%"></span>
+                            </div>
                           </div>
                           <div class="quota-progress-row">
                             <div class="quota-progress-top">
                               <span class="wbadge d7">7D Weekly</span>
+                              <span class="pace-pill ok">On pace &middot; +10%</span>
                               <span class="quota-progress-right"><span class="reset-txt">Resets in 5d 11h</span><span class="rem-pill">71% left</span></span>
                             </div>
-                            <div class="bar-track"><div class="bar-fill" style="width:29%;"></div></div>
+                            <div class="bar-track with-pace">
+                              <div class="bar-fill" style="width:29%;"></div>
+                              <span class="pace-tick" style="left:39%;" title="Elapsed window pace: 39%"></span>
+                            </div>
                           </div>
                         </div>
                       </div>
@@ -898,73 +1049,30 @@
                           <div class="quota-progress-row">
                             <div class="quota-progress-top">
                               <span class="wbadge h5">5H 5-Hour</span>
+                              <span class="pace-pill ok">On pace &middot; +53%</span>
                               <span class="quota-progress-right"><span class="reset-txt">Resets in 1h 45m</span><span class="rem-pill">88% left</span></span>
                             </div>
-                            <div class="bar-track"><div class="bar-fill" style="width:12%;"></div></div>
+                            <div class="bar-track with-pace">
+                              <div class="bar-fill" style="width:12%;"></div>
+                              <span class="pace-tick" style="left:65%;" title="Elapsed window pace: 65%"></span>
+                            </div>
                           </div>
                         </div>
                       </div>
                     </div>
 
-                    <!-- Other Monitored Providers -->
-                    <div class="sec-card">
-                      <div class="sec-head">
-                        <span class="sec-icon muted" aria-hidden="true">
-                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"></path></svg>
-                        </span>
-                        <div class="sec-titles">
-                          <div class="sec-title">Other Monitored Providers</div>
-                          <div class="sec-sub">API reachable &middot; pay-as-you-go / no local quota window</div>
-                        </div>
-                      </div>
-
-                      <div class="other-provider-row">
-                        <span class="vendor-badge deepseek">D</span>
-                        <span class="other-provider-name">DeepSeek</span>
-                        <span class="other-provider-right">
-                          <span>12 req</span>
-                          <strong>$0.18</strong>
-                          <span class="latency-pill"><span class="status-dot online"></span>28ms</span>
-                        </span>
-                      </div>
-                      <div class="other-provider-row">
-                        <span class="vendor-badge xai">&#9889;</span>
-                        <span class="other-provider-name">xAI &amp; Grok</span>
-                        <span class="other-provider-right">
-                          <span class="latency-pill"><span class="status-dot online"></span>34ms</span>
-                        </span>
-                      </div>
-                      <div class="other-provider-row">
-                        <span class="vendor-badge gemini">&#9670;</span>
-                        <span class="other-provider-name">Google Gemini</span>
-                        <span class="other-provider-right">
-                          <span class="latency-pill"><span class="status-dot online"></span>19ms</span>
-                        </span>
-                      </div>
-                    </div>
-
-                    <!-- Cloud Usage KPIs (Cloud-Only) -->
-                    <div class="sec-card">
-                      <div class="sec-head">
-                        <span class="sec-icon teal" aria-hidden="true">
-                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 17l6-6 4 4 8-8"></path></svg>
-                        </span>
-                        <div class="sec-titles">
-                          <div class="sec-title">Cloud Usage KPIs (Cloud-Only)</div>
-                          <div class="sec-sub">Excludes local &amp; fleet calls</div>
-                        </div>
-                      </div>
-                      <div class="stat-grid-5">
-                        <div class="stat-tile"><span class="st-lbl">24h Req</span><span class="st-val">148</span></div>
-                        <div class="stat-tile"><span class="st-lbl">24h Input</span><span class="st-val">1.7M</span></div>
-                        <div class="stat-tile"><span class="st-lbl">24h Output</span><span class="st-val">512.4K</span></div>
-                        <div class="stat-tile"><span class="st-lbl">24h Cost</span><span class="st-val">$4.18</span></div>
-                        <div class="stat-tile"><span class="st-lbl">7d Cost</span><span class="st-val">$26.40</span></div>
+                    <!-- Other Monitored Providers (Compact Inline Chip Row) -->
+                    <div class="other-providers-strip" aria-label="Other monitored API providers">
+                      <span class="other-providers-label">Other Monitored Providers</span>
+                      <div class="provider-chip-row">
+                        <span class="provider-chip"><span class="status-dot online"></span>DeepSeek <span class="sig-ms">14ms</span></span>
+                        <span class="provider-chip"><span class="status-dot online"></span>xAI <span class="sig-ms">20ms</span></span>
+                        <span class="provider-chip"><span class="status-dot online"></span>Gemini <span class="sig-ms">18ms</span></span>
                       </div>
                     </div>
                   </div>
 
-                  <!-- SETTINGS 2-COLUMN SIDEBAR VIEW -->
+                  <!-- SETTINGS 3-PANE SIDEBAR VIEW -->
                   <div class="demo-panel" data-panel="settings">
                     <div class="settings-shell">
                       <aside class="settings-sidebar" aria-label="Settings sections">
@@ -978,32 +1086,23 @@
                           </div>
                         </div>
 
-                        <button type="button" class="settings-nav-btn" data-spane="general">
+                        <button type="button" class="settings-nav-btn active" data-spane="general">
                           <span class="snav-icon cool"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"></path><circle cx="9" cy="6" r="2" fill="currentColor"></circle><circle cx="15" cy="12" r="2" fill="currentColor"></circle><circle cx="10" cy="18" r="2" fill="currentColor"></circle></svg></span>
-                          <span>General</span>
+                          <span>General &amp; HUD</span>
                         </button>
-                        <button type="button" class="settings-nav-btn active" data-spane="fleet">
+                        <button type="button" class="settings-nav-btn" data-spane="fleet">
                           <span class="snav-icon fleet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="6" rx="1.5"></rect><rect x="3" y="14" width="18" height="6" rx="1.5"></rect></svg></span>
-                          <span>GPU Fleet &amp; Nodes</span>
+                          <span>Remote Fleet</span>
                           <span class="snav-badge">3</span>
                         </button>
-                        <button type="button" class="settings-nav-btn" data-spane="local">
-                          <span class="snav-icon teal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="12" height="12" rx="2"></rect><path d="M9 2v3M15 2v3M9 19v3M15 19v3"></path></svg></span>
-                          <span>Local Runtimes</span>
-                          <span class="snav-badge">2</span>
-                        </button>
-                        <button type="button" class="settings-nav-btn" data-spane="cloud">
-                          <span class="snav-icon violet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"></path></svg></span>
-                          <span>Cloud &amp; Harnesses</span>
-                          <span class="snav-badge">5</span>
-                        </button>
-                        <button type="button" class="settings-nav-btn" data-spane="privacy">
+                        <button type="button" class="settings-nav-btn" data-spane="sources">
                           <span class="snav-icon amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg></span>
-                          <span>Privacy &amp; Config</span>
+                          <span>Sources &amp; Privacy</span>
+                          <span class="snav-badge">7</span>
                         </button>
 
                         <div class="settings-sync-foot">
-                          <div class="settings-sync-row"><span class="status-dot online"></span>All Systems Go</div>
+                          <div class="settings-sync-row"><span class="status-dot online"></span>All Systems Go &middot; 6/6</div>
                           <div class="settings-sync-time" id="demo-settings-sync">Synced just now</div>
                         </div>
                       </aside>
@@ -1011,8 +1110,8 @@
                       <div class="settings-detail">
                         <div class="settings-detail-head">
                           <div>
-                            <div class="settings-detail-title" id="settings-pane-title">GPU Fleet &amp; Nodes</div>
-                            <div class="settings-detail-sub" id="settings-pane-sub">Connect GPU dashboards, vLLM, TabbyAPI, Ollama, LiteLLM, and DCGM</div>
+                            <div class="settings-detail-title" id="settings-pane-title">General &amp; HUD</div>
+                            <div class="settings-detail-sub" id="settings-pane-sub">Polling presets, Low Power Mode, proactive alerts, and Floating HUD</div>
                           </div>
                           <div class="settings-head-actions">
                             <button type="button" class="glass-pill-btn" id="settings-back-btn">Done</button>
@@ -1020,15 +1119,91 @@
                         </div>
 
                         <div class="settings-detail-body">
-                          <!-- Fleet Settings Pane (Default) -->
-                          <div class="settings-pane active" data-spane-body="fleet">
+                          <!-- Pane 1: General & HUD (Default) -->
+                          <div class="settings-pane active" data-spane-body="general">
+                            <div class="sec-card">
+                              <div class="sec-head">
+                                <span class="sec-icon teal">
+                                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
+                                </span>
+                                <div class="sec-titles">
+                                  <div class="sec-title">Polling &amp; Power Efficiency</div>
+                                  <div class="sec-sub">E-core .utility cadence with automatic sleep &amp; Low Power backoff</div>
+                                </div>
+                              </div>
+                              <div class="metric-foot-row">
+                                <span>Poll Interval</span>
+                                <strong id="settings-poll-val">10s</strong>
+                              </div>
+                              <div class="preset-row" id="settings-poll-presets">
+                                <button type="button" class="preset-btn" data-poll="5">5s</button>
+                                <button type="button" class="preset-btn active" data-poll="10">10s</button>
+                                <button type="button" class="preset-btn" data-poll="15">15s</button>
+                                <button type="button" class="preset-btn" data-poll="30">30s</button>
+                                <button type="button" class="preset-btn" data-poll="60">60s</button>
+                              </div>
+                              <input type="range" class="poll-slider" id="settings-poll-slider" min="5" max="120" step="1" value="10" aria-label="Poll interval seconds">
+                              <label class="toggle-row"><span>Low Power Mode Auto-Backoff &amp; Sleep Pause</span><input type="checkbox" class="toggle-switch" checked></label>
+                            </div>
+
+                            <div class="sec-card">
+                              <div class="sec-head">
+                                <span class="sec-icon amber">
+                                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
+                                </span>
+                                <div class="sec-titles">
+                                  <div class="sec-title">Proactive Quota &amp; Thermal Alerts</div>
+                                  <div class="sec-sub">Native macOS notifications on quota resets, hot pace, or GPU thermals</div>
+                                </div>
+                              </div>
+                              <label class="toggle-row"><span>Notify When 5H / 7D Quota Resets</span><input type="checkbox" class="toggle-switch" checked></label>
+                              <label class="toggle-row"><span>Alert on Hot Quota Pace or GPU &ge; 80&deg;C</span><input type="checkbox" class="toggle-switch" checked></label>
+                              <div class="alert-action-row">
+                                <span class="helper-note">See how a native reset banner appears on your desktop.</span>
+                                <button type="button" class="glass-pill-btn" id="settings-preview-alert-btn">Preview Reset Alert</button>
+                              </div>
+                            </div>
+
+                            <div class="sec-card">
+                              <div class="sec-head">
+                                <span class="sec-icon amber">$</span>
+                                <div class="sec-titles">
+                                  <div class="sec-title">Electricity Rate</div>
+                                  <div class="sec-sub">Live GPU cluster power cost ($/hr, $/day, $/mo)</div>
+                                </div>
+                              </div>
+                              <div class="test-bar">
+                                <input type="number" step="0.01" min="0" max="500" class="test-input" id="settings-elec-rate" value="16.84" aria-label="Electricity rate in cents per kWh">
+                                <span class="helper-note" style="white-space:nowrap;">&cent;/kWh</span>
+                              </div>
+                              <div class="helper-note" id="settings-elec-preview">At 410W: $0.07/hr &middot; $1.66/d &middot; ~$50/mo</div>
+                            </div>
+
+                            <div class="sec-card">
+                              <div class="sec-head">
+                                <span class="sec-icon cool">
+                                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="3"></rect><path d="M3 9h18"></path></svg>
+                                </span>
+                                <div class="sec-titles">
+                                  <div class="sec-title">Floating HUD &amp; Startup</div>
+                                  <div class="sec-sub">Zero-refraction desktop overlay preferences</div>
+                                </div>
+                              </div>
+                              <label class="toggle-row"><span>Launch LLMMonitor at Login</span><input type="checkbox" class="toggle-switch" checked></label>
+                              <label class="toggle-row"><span>Compact 3-Row Floating HUD</span><input type="checkbox" class="toggle-switch" id="settings-hud-compact"></label>
+                              <label class="toggle-row"><span>Floating HUD Currently Visible</span><input type="checkbox" class="toggle-switch" id="settings-hud-visible" checked></label>
+                            </div>
+                          </div>
+
+                          <!-- Pane 2: Remote Fleet -->
+                          <div class="settings-pane" data-spane-body="fleet">
                             <div class="sec-card">
                               <div class="sec-head">
                                 <span class="sec-icon fleet">
                                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="6" rx="1.5"></rect><rect x="3" y="14" width="18" height="6" rx="1.5"></rect></svg>
                                 </span>
                                 <div class="sec-titles">
-                                  <div class="sec-title">Primary Fleet Dashboard (Optional)</div>
+                                  <div class="sec-title">Primary Fleet URL (Optional)</div>
                                   <div class="sec-sub">Aggregated multi-host GPU &amp; routing API</div>
                                 </div>
                               </div>
@@ -1043,8 +1218,8 @@
                               <div class="sec-head">
                                 <span class="sec-icon amber">+</span>
                                 <div class="sec-titles">
-                                  <div class="sec-title">Add Remote Connection</div>
-                                  <div class="sec-sub">Quick-fill a server template, test reachability, and connect</div>
+                                  <div class="sec-title">Quick-Connect Remote Presets</div>
+                                  <div class="sec-sub">Pick a server template and run a live allowlisted connection probe</div>
                                 </div>
                               </div>
                               <div class="preset-row" id="demo-presets">
@@ -1093,69 +1268,12 @@
                             </div>
                           </div>
 
-                          <!-- General Settings Pane -->
-                          <div class="settings-pane" data-spane-body="general">
-                            <div class="sec-card">
-                              <div class="sec-head">
-                                <span class="sec-icon cool">
-                                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="3"></rect><path d="M3 9h18"></path></svg>
-                                </span>
-                                <div class="sec-titles">
-                                  <div class="sec-title">Startup &amp; Floating HUD</div>
-                                  <div class="sec-sub">Launch behavior and desktop overlay preferences</div>
-                                </div>
-                              </div>
-                              <label class="toggle-row"><span>Launch LLMMonitor at Login</span><input type="checkbox" class="toggle-switch" checked></label>
-                              <label class="toggle-row"><span>Show Floating HUD on Launch</span><input type="checkbox" class="toggle-switch" checked></label>
-                              <label class="toggle-row"><span>Compact 3-Row Floating HUD</span><input type="checkbox" class="toggle-switch" id="settings-hud-compact"></label>
-                              <label class="toggle-row"><span>Floating HUD Currently Visible</span><input type="checkbox" class="toggle-switch" id="settings-hud-visible" checked></label>
-                            </div>
-
-                            <div class="sec-card">
-                              <div class="sec-head">
-                                <span class="sec-icon teal">
-                                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
-                                </span>
-                                <div class="sec-titles">
-                                  <div class="sec-title">Polling &amp; Timeouts</div>
-                                  <div class="sec-sub">Refresh cadence across local, remote, and cloud collectors</div>
-                                </div>
-                              </div>
-                              <div class="metric-foot-row">
-                                <span>Poll Interval</span>
-                                <strong id="settings-poll-val">10s</strong>
-                              </div>
-                              <div class="preset-row" id="settings-poll-presets">
-                                <button type="button" class="preset-btn" data-poll="5">5s</button>
-                                <button type="button" class="preset-btn active" data-poll="10">10s</button>
-                                <button type="button" class="preset-btn" data-poll="15">15s</button>
-                                <button type="button" class="preset-btn" data-poll="30">30s</button>
-                                <button type="button" class="preset-btn" data-poll="60">60s</button>
-                              </div>
-                              <input type="range" class="poll-slider" id="settings-poll-slider" min="5" max="120" step="1" value="10" aria-label="Poll interval seconds">
-                              <div class="helper-note">Automatically backs off in macOS Low Power Mode, pauses during system sleep, and slows background collectors when popover and HUD are hidden.</div>
-                            </div>
-                          </div>
-
-                          <!-- Local Runtimes Settings Pane -->
-                          <div class="settings-pane" data-spane-body="local">
+                          <!-- Pane 3: Sources & Privacy -->
+                          <div class="settings-pane" data-spane-body="sources">
                             <div class="sec-card">
                               <div class="sec-head">
                                 <span class="sec-icon teal">
                                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="12" height="12" rx="2"></rect><path d="M9 2v3M15 2v3M9 19v3M15 19v3"></path></svg>
-                                </span>
-                                <div class="sec-titles">
-                                  <div class="sec-title">Local Mac Collectors</div>
-                                  <div class="sec-sub">Zero-config Apple Silicon GPU and loopback server detection</div>
-                                </div>
-                              </div>
-                              <label class="toggle-row"><span>Monitor Apple Silicon GPU &amp; Unified Memory (IOKit)</span><input type="checkbox" class="toggle-switch" checked></label>
-                              <label class="toggle-row"><span>Detect Local LLM Runtimes &amp; Open AI Apps</span><input type="checkbox" class="toggle-switch" checked></label>
-                            </div>
-                            <div class="sec-card">
-                              <div class="sec-head">
-                                <span class="sec-icon cool">
-                                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"></path></svg>
                                 </span>
                                 <div class="sec-titles">
                                   <div class="sec-title">Detected Local Runtimes</div>
@@ -1166,18 +1284,15 @@
                               <div class="endpoint-row"><span class="status-dot online"></span><div class="endpoint-info"><div class="endpoint-name">MTPLX (8000)</div><div class="endpoint-url">http://127.0.0.1:8000</div></div><span class="rem-pill">Online</span></div>
                               <div class="endpoint-row"><span class="status-dot offline"></span><div class="endpoint-info"><div class="endpoint-name">LM Studio</div><div class="endpoint-url">http://127.0.0.1:1234</div></div><span class="count-chip">Offline</span></div>
                             </div>
-                          </div>
 
-                          <!-- Cloud & Harnesses Settings Pane -->
-                          <div class="settings-pane" data-spane-body="cloud">
                             <div class="sec-card">
                               <div class="sec-head">
                                 <span class="sec-icon violet">
                                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"></path></svg>
                                 </span>
                                 <div class="sec-titles">
-                                  <div class="sec-title">Connected CLI Harnesses &amp; Cloud Providers</div>
-                                  <div class="sec-sub">Automatic read-only local discovery &middot; zero API key reads</div>
+                                  <div class="sec-title">Supported Harnesses (Read-Only)</div>
+                                  <div class="sec-sub">Automatic local usage &amp; quota discovery &middot; zero API key reads</div>
                                 </div>
                               </div>
                               <div class="harness-row"><span class="vendor-badge claude">&#10022;</span><div class="harness-info"><div class="harness-name">Claude Code</div><div class="harness-note">Reads ~/.claude session JSONL &amp; quota snapshots</div></div><span class="rem-pill">2 quotas</span></div>
@@ -1186,35 +1301,21 @@
                               <div class="harness-row"><span class="vendor-badge opencode">&gt;_</span><div class="harness-info"><div class="harness-name">OpenCode &amp; OMP</div><div class="harness-note">Reads local SQLite usage DB &amp; provider cache</div></div><span class="rem-pill">Usage active</span></div>
                               <div class="harness-row"><span class="vendor-badge deepseek">D</span><div class="harness-info"><div class="harness-name">DeepSeek / xAI / Gemini</div><div class="harness-note">Passive HEAD reachability &amp; local usage rollup</div></div><span class="count-chip">Reachable</span></div>
                             </div>
-                          </div>
 
-                          <!-- Privacy & Config Settings Pane -->
-                          <div class="settings-pane" data-spane-body="privacy">
                             <div class="sec-card">
                               <div class="sec-head">
-                                <span class="sec-icon teal">
+                                <span class="sec-icon amber">
                                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
                                 </span>
                                 <div class="sec-titles">
-                                  <div class="sec-title">Fail-Closed Security Guardrails</div>
+                                  <div class="sec-title">Fail-Closed Allowlist Guardrails</div>
                                   <div class="sec-sub">Enforced inside LLMMonitorCore AllowlistPolicy</div>
                                 </div>
                               </div>
                               <div class="guard-row"><span class="guard-check">&#10003;</span><div><div class="guard-title">Zero credential reads</div><div class="guard-desc">Explicitly blocks .env, auth.json, .credentials.json, *.key, and *.pem files.</div></div></div>
                               <div class="guard-row"><span class="guard-check">&#10003;</span><div><div class="guard-title">Allowlisted network only</div><div class="guard-desc">Queries only loopback, approved API reachability hosts, and remote nodes you add.</div></div></div>
                               <div class="guard-row"><span class="guard-check">&#10003;</span><div><div class="guard-title">SSRF &amp; metadata protection</div><div class="guard-desc">Rejects 169.254.169.254, metadata.google.internal, userinfo URLs, and non-HTTP schemes.</div></div></div>
-                              <div class="guard-row"><span class="guard-check">&#10003;</span><div><div class="guard-title">Zero analytics</div><div class="guard-desc">All configuration and telemetry remain strictly local to your Mac.</div></div></div>
-                            </div>
-                            <div class="sec-card">
-                              <div class="sec-head">
-                                <span class="sec-icon cool">
-                                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6"></path></svg>
-                                </span>
-                                <div class="sec-titles">
-                                  <div class="sec-title">Configuration Storage</div>
-                                  <div class="sec-sub">Portable JSON saved outside the app bundle</div>
-                                </div>
-                              </div>
+                              <div class="guard-row"><span class="guard-check">&#10003;</span><div><div class="guard-title">Zero analytics &amp; local config</div><div class="guard-desc">All telemetry stays on your Mac; portable JSON config saved outside the bundle.</div></div></div>
                               <div class="config-path-box">~/Library/Application Support/LLMMonitor/config.json</div>
                             </div>
                           </div>
@@ -1251,6 +1352,14 @@
 
                 <!-- Expanded Mode (Default) -->
                 <div class="hud-expanded" id="demo-hud-expanded">
+                  <div class="hud-best-row">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"></path></svg>
+                    <span class="hud-best-lbl">Best:</span>
+                    <span class="hud-best-val">Codex 5H &middot; 92% left</span>
+                  </div>
+
+                  <div class="soft-divider"></div>
+
                   <div class="hud-sec">
                     <div class="hud-sec-head">
                       <svg style="color:#24b8f0;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="12" height="12" rx="2.5"></rect><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"></path></svg>
@@ -1299,35 +1408,35 @@
                       <span class="wbadge d7 compact">7D</span>
                       <span class="hud-limit-vendor">Claude</span>
                       <span class="hud-limit-reset">4d 6h</span>
-                      <div class="bar-track h4 hud-mini-bar"><div class="bar-fill warm" style="width:62%;"></div></div>
+                      <div class="bar-track h4 hud-mini-bar with-pace"><div class="bar-fill warm" style="width:62%;"></div><span class="pace-tick" style="left:39%;"></span></div>
                       <span class="hud-limit-rem warn">38% left</span>
                     </div>
                     <div class="hud-limit-row">
                       <span class="wbadge d7 compact">7D</span>
-                      <span class="hud-limit-vendor">OpenAI</span>
+                      <span class="hud-limit-vendor">Codex</span>
                       <span class="hud-limit-reset">5d 11h</span>
-                      <div class="bar-track h4 hud-mini-bar"><div class="bar-fill" style="width:29%;"></div></div>
+                      <div class="bar-track h4 hud-mini-bar with-pace"><div class="bar-fill" style="width:29%;"></div><span class="pace-tick" style="left:39%;"></span></div>
                       <span class="hud-limit-rem">71% left</span>
                     </div>
                     <div class="hud-limit-row">
                       <span class="wbadge h5 compact">5H</span>
                       <span class="hud-limit-vendor">Claude</span>
                       <span class="hud-limit-reset">2h 14m</span>
-                      <div class="bar-track h4 hud-mini-bar"><div class="bar-fill" style="width:16%;"></div></div>
+                      <div class="bar-track h4 hud-mini-bar with-pace"><div class="bar-fill" style="width:16%;"></div><span class="pace-tick" style="left:55%;"></span></div>
                       <span class="hud-limit-rem">84% left</span>
                     </div>
                     <div class="hud-limit-row">
                       <span class="wbadge h5 compact">5H</span>
                       <span class="hud-limit-vendor">Antigravity</span>
                       <span class="hud-limit-reset">1h 45m</span>
-                      <div class="bar-track h4 hud-mini-bar"><div class="bar-fill" style="width:12%;"></div></div>
+                      <div class="bar-track h4 hud-mini-bar with-pace"><div class="bar-fill" style="width:12%;"></div><span class="pace-tick" style="left:65%;"></span></div>
                       <span class="hud-limit-rem">88% left</span>
                     </div>
                     <div class="hud-limit-row">
                       <span class="wbadge h5 compact">5H</span>
-                      <span class="hud-limit-vendor">OpenAI</span>
+                      <span class="hud-limit-vendor">Codex</span>
                       <span class="hud-limit-reset">3h 40m</span>
-                      <div class="bar-track h4 hud-mini-bar"><div class="bar-fill" style="width:8%;"></div></div>
+                      <div class="bar-track h4 hud-mini-bar with-pace"><div class="bar-fill" style="width:8%;"></div><span class="pace-tick" style="left:27%;"></span></div>
                       <span class="hud-limit-rem">92% left</span>
                     </div>
                   </div>
@@ -1370,16 +1479,16 @@
         <h2 class="section-title">Everything in one quiet glance.</h2>
         <div class="grid-3">
           <div class="card">
-            <h3>Apple Silicon &amp; Efficiency</h3>
-            <p>Native IOKit GPU utilization, unified memory pressure, thermal state, and local runtimes like Ollama and LM Studio. Built in pure Swift with near-zero idle CPU/RAM, sleep and Low Power Mode awareness, and zero third-party dependencies.</p>
+            <h3>Quota Pace &amp; Reset Alerts</h3>
+            <p>A crisp vertical pace marker on every 5H session and 7D weekly bar shows whether usage is on pace or running hot, paired with native macOS notifications the moment a limit resets or a GPU runs hot.</p>
           </div>
           <div class="card">
-            <h3>Remote GPU clusters</h3>
-            <p>Connect vLLM, TabbyAPI, Ollama, LiteLLM, Fleet Dashboard, or DCGM/Prometheus nodes from Settings with live connection testing, presets, per-GPU telemetry tiles, and bound-service tags.</p>
+            <h3>Best Route Now + Savings</h3>
+            <p>Unified real-time ranking across Apple Silicon local models, remote NVIDIA fleets, and cloud quotas with one-click route copy and live 24-hour local and fleet savings estimates.</p>
           </div>
           <div class="card">
-            <h3>5-hour &amp; weekly limits</h3>
-            <p>Clearly separated 5H session and 7D weekly rate-limit bars across Claude Code, Codex, Antigravity, OpenCode, OMP, Cursor, and DeepSeek without ever reading API keys.</p>
+            <h3>Built for Mac Efficiency</h3>
+            <p>Pure Swift with E-core <code>.utility</code> polling, a zero-refraction Floating HUD, automatic Low Power Mode and sleep pausing, single-property IOKit reads, and zero third-party dependencies.</p>
           </div>
         </div>
       </section>
@@ -1389,7 +1498,7 @@
         <div class="grid-2">
           <div class="card">
             <h3>Prebuilt app</h3>
-            <p>Drag <strong>LLMMonitor.app</strong> into <code>/Applications</code>. Because v1.2.1 is ad-hoc signed, clear macOS quarantine once before opening:</p>
+            <p>Drag <strong>LLMMonitor.app</strong> into <code>/Applications</code>. Because v1.3.0 is ad-hoc signed, clear macOS quarantine once before opening:</p>
             <div class="code-wrap">
               <button class="copy-btn" data-copy="xattr -cr /Applications/LLMMonitor.app&#10;open /Applications/LLMMonitor.app">Copy</button>
               <pre>xattr -cr /Applications/LLMMonitor.app
@@ -1411,15 +1520,15 @@ open build/LLMMonitor.app</pre>
 
         <div class="verify-wrap">
           <details class="checksums">
-            <summary>Release checksums (v1.2.1)</summary>
+            <summary>Release checksums (v1.3.0)</summary>
             <div class="hash-list">
               <div class="hash-item">
-                <span class="hash-name">LLMMonitor-v1.2.1-macos-arm64.dmg (2.0 MB)</span>
-                <span class="hash-val">1e614f54bde7441ae8cd8bc09e902c430016018d8d8ac852d44445722b375c63</span>
+                <span class="hash-name">LLMMonitor-v1.3.0-macos-arm64.dmg (2.1 MB)</span>
+                <span class="hash-val">e724da9cdac0e91b16bdda2d811cdcea6d66a3a8de72e01216eda03c5213f3bf</span>
               </div>
               <div class="hash-item">
-                <span class="hash-name">LLMMonitor-v1.2.1-macos-arm64.zip (1.5 MB)</span>
-                <span class="hash-val">019ad92715c4f07cfe1f6ee2986267c25adbcf53c08d52783daa7cf6c5cdb51d</span>
+                <span class="hash-name">LLMMonitor-v1.3.0-macos-arm64.zip (1.5 MB)</span>
+                <span class="hash-val">593c82d9d998f5c4b0cdbf6a52af969fedc05bf418397d03c90fe9cbbb79975c</span>
               </div>
             </div>
           </details>
@@ -1437,8 +1546,8 @@ open build/LLMMonitor.app</pre>
     </div>
   </footer>
 
-  <script src="/demo.js?v=1.2.1-ui" defer></script>
+  <script src="/demo.js?v=1.3.0" defer></script>
 
-  <script type="module" src="/scene.js?v=1.2.1-ui"></script>
+  <script type="module" src="/scene.js?v=1.3.0"></script>
 </body>
 </html>

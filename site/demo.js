@@ -27,13 +27,19 @@ document.querySelectorAll('.copy-btn').forEach((btn) => {
   const signalsToggle = document.getElementById('demo-signals-toggle');
 
   const refreshBtn = document.getElementById('demo-refresh-btn');
-  const popoutBtn = document.getElementById('demo-popout-btn');
   const hudBtn = document.getElementById('demo-hud-btn');
   const settingsBtn = document.getElementById('demo-settings-btn');
   const moreBtn = document.getElementById('demo-more-btn');
   const moreMenu = document.getElementById('demo-more-menu');
   const menuPopout = document.getElementById('demo-menu-popout');
-  const menuHud = document.getElementById('demo-menu-hud');
+
+  const copyRouteBtn = document.getElementById('demo-copy-route-btn');
+  const copyRouteLbl = document.getElementById('demo-copy-route-lbl');
+
+  const alertToast = document.getElementById('demo-alert-toast');
+  const alertCloseBtn = document.getElementById('demo-alert-close');
+  const previewAlertBtn = document.getElementById('demo-preview-alert-btn');
+  const settingsPreviewAlertBtn = document.getElementById('settings-preview-alert-btn');
 
   const hudEl = document.getElementById('demo-hud');
   const hudModeBtn = document.getElementById('demo-hud-mode');
@@ -543,10 +549,6 @@ document.querySelectorAll('.copy-btn').forEach((btn) => {
   function setPopOut(next) {
     state.isPopOut = next;
     popover.classList.toggle('popout-window', next);
-    if (popoutBtn) {
-      popoutBtn.classList.toggle('on', next);
-      popoutBtn.title = next ? 'Return to Menu Bar Popover' : 'Open in Window';
-    }
     if (menuPopout) {
       const labelSpan = menuPopout.querySelector('span');
       if (labelSpan) labelSpan.textContent = next ? 'Dock to Popover' : 'Open Dashboard Window';
@@ -561,10 +563,6 @@ document.querySelectorAll('.copy-btn').forEach((btn) => {
       hudBtn.title = visible ? 'Hide Floating HUD' : 'Show Floating HUD';
     }
     if (settingsHudVisible) settingsHudVisible.checked = visible;
-    if (menuHud) {
-      const labelSpan = menuHud.querySelector('span');
-      if (labelSpan) labelSpan.textContent = visible ? 'Hide Floating HUD' : 'Show Floating HUD';
-    }
   }
 
   function setHudCompact(compact) {
@@ -662,10 +660,6 @@ document.querySelectorAll('.copy-btn').forEach((btn) => {
   if (refreshBtn) refreshBtn.addEventListener('click', triggerLiveRefresh);
   if (hudRefreshBtn) hudRefreshBtn.addEventListener('click', triggerLiveRefresh);
 
-  if (popoutBtn) {
-    popoutBtn.addEventListener('click', () => setPopOut(!state.isPopOut));
-  }
-
   if (hudBtn) {
     hudBtn.addEventListener('click', () => setHudVisible(!state.isHudVisible));
   }
@@ -688,7 +682,7 @@ document.querySelectorAll('.copy-btn').forEach((btn) => {
     settingsBackBtn.addEventListener('click', () => showPanel(state.activeTab));
   }
 
-  // More (...) dropdown menu
+  // More (...) dropdown menu (secondary window actions)
   if (moreBtn && moreMenu) {
     moreBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -700,10 +694,7 @@ document.querySelectorAll('.copy-btn').forEach((btn) => {
       item.addEventListener('click', () => {
         const action = item.getAttribute('data-menu-action');
         closeMoreMenu();
-        if (action === 'refresh') triggerLiveRefresh();
         if (action === 'popout') setPopOut(!state.isPopOut);
-        if (action === 'hud') setHudVisible(!state.isHudVisible);
-        if (action === 'settings') showPanel('settings');
       });
     });
 
@@ -714,25 +705,71 @@ document.querySelectorAll('.copy-btn').forEach((btn) => {
     });
 
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') closeMoreMenu();
+      if (e.key === 'Escape') {
+        closeMoreMenu();
+        hideResetAlert();
+      }
     });
   }
 
-  // Collapsible Signals strip
+  // Merged Signals header pill & inline drawer
   if (signalsStrip && signalsToggle) {
     signalsToggle.addEventListener('click', () => {
       const open = signalsStrip.classList.toggle('open');
+      signalsToggle.classList.toggle('open', open);
       signalsToggle.setAttribute('aria-expanded', String(open));
     });
   }
 
-  // Settings sidebar navigation
+  // Best Route Now 1-click Copy button
+  let copyRouteTimer = null;
+  if (copyRouteBtn) {
+    copyRouteBtn.addEventListener('click', async () => {
+      const route = copyRouteBtn.getAttribute('data-route') || '';
+      if (route && navigator.clipboard && navigator.clipboard.writeText) {
+        try {
+          await navigator.clipboard.writeText(route);
+        } catch (_) {}
+      }
+      copyRouteBtn.classList.add('copied');
+      if (copyRouteLbl) copyRouteLbl.textContent = 'Copied';
+      if (copyRouteTimer) clearTimeout(copyRouteTimer);
+      copyRouteTimer = setTimeout(() => {
+        copyRouteBtn.classList.remove('copied');
+        if (copyRouteLbl) copyRouteLbl.textContent = 'Copy';
+      }, 1500);
+    });
+  }
+
+  // macOS Proactive Reset Alert toast preview
+  let alertToastTimer = null;
+  function hideResetAlert() {
+    if (!alertToast) return;
+    alertToast.classList.remove('visible');
+    alertToast.setAttribute('aria-hidden', 'true');
+    if (alertToastTimer) {
+      clearTimeout(alertToastTimer);
+      alertToastTimer = null;
+    }
+  }
+
+  function showResetAlert() {
+    if (!alertToast) return;
+    alertToast.classList.add('visible');
+    alertToast.setAttribute('aria-hidden', 'false');
+    if (alertToastTimer) clearTimeout(alertToastTimer);
+    alertToastTimer = setTimeout(hideResetAlert, 4600);
+  }
+
+  if (previewAlertBtn) previewAlertBtn.addEventListener('click', showResetAlert);
+  if (settingsPreviewAlertBtn) settingsPreviewAlertBtn.addEventListener('click', showResetAlert);
+  if (alertCloseBtn) alertCloseBtn.addEventListener('click', hideResetAlert);
+
+  // Settings 3-pane sidebar navigation
   const paneMeta = {
-    general: { title: 'General', sub: 'Startup, floating HUD, and polling cadence' },
-    fleet: { title: 'GPU Fleet & Nodes', sub: 'Connect GPU dashboards, vLLM, TabbyAPI, Ollama, LiteLLM, and DCGM' },
-    local: { title: 'Local Runtimes', sub: 'Apple Silicon GPU and auto-discovered local inference servers' },
-    cloud: { title: 'Cloud & Harnesses', sub: 'Read-only local usage and rate-limit integrations' },
-    privacy: { title: 'Privacy & Config', sub: 'Allowlist guardrails, config file location, and reset' }
+    general: { title: 'General & HUD', sub: 'Polling presets, Low Power Mode, proactive alerts, and Floating HUD' },
+    fleet: { title: 'Remote Fleet', sub: 'Primary Fleet URL, 7 Quick-Connect presets, and live connection probes' },
+    sources: { title: 'Sources & Privacy', sub: 'Detected local runtimes, read-only harnesses, and fail-closed allowlist guardrails' }
   };
 
   const settingsNavBtns = document.querySelectorAll('.settings-nav-btn');
@@ -847,6 +884,41 @@ document.querySelectorAll('.copy-btn').forEach((btn) => {
     });
   }
 
+  // Electricity rate calculator (¢/kWh -> live $/hr, $/d, $/mo)
+  const elecRateInput = document.getElementById('settings-elec-rate');
+  const elecPreview = document.getElementById('settings-elec-preview');
+  const ovFleetCost = document.getElementById('ov-fleet-cost');
+
+  function updateElectricityCostDisplay() {
+    const rawRate = elecRateInput ? parseFloat(elecRateInput.value) : 16.84;
+    const rateCents = Number.isFinite(rawRate) && rawRate >= 0 ? Math.min(rawRate, 500) : 16.84;
+    const wattsText = document.getElementById('ov-fleet-watts')?.textContent || '410W';
+    const wattsMatch = wattsText.match(/(\d+)/);
+    const watts = wattsMatch ? parseInt(wattsMatch[1], 10) : 410;
+    const usdPerHour = (watts / 1000) * (rateCents / 100);
+    const usdPerDay = usdPerHour * 24;
+    const usdPerMonth = usdPerDay * 30;
+    const hrStr = '$' + usdPerHour.toFixed(2) + '/hr';
+    const dayStr = '$' + usdPerDay.toFixed(2) + '/d';
+    const moStr = '~$' + Math.round(usdPerMonth) + '/mo';
+    if (ovFleetCost) {
+      ovFleetCost.textContent = hrStr;
+      ovFleetCost.title = `${dayStr} · ${moStr} @ ${rateCents.toFixed(2)}¢/kWh`;
+    }
+    if (elecPreview) {
+      elecPreview.textContent = `At ${watts}W: ${hrStr} · ${dayStr} · ${moStr}`;
+    }
+  }
+
+  if (elecRateInput) {
+    elecRateInput.addEventListener('input', updateElectricityCostDisplay);
+  }
+  const origRefreshBtn = document.getElementById('demo-refresh-btn');
+  if (origRefreshBtn) {
+    origRefreshBtn.addEventListener('click', () => setTimeout(updateElectricityCostDisplay, 20));
+  }
+
   // Initial render
   renderAll();
+  updateElectricityCostDisplay();
 })();
