@@ -147,6 +147,12 @@ public final class MonitorViewModel {
         updateConfig(updated)
     }
 
+    public func setFloatingWidgetClickThrough(_ clickThrough: Bool) {
+        var updated = config
+        updated.floatingWidgetClickThrough = clickThrough
+        updateConfig(updated)
+    }
+
     public func setPopoverVisible(_ visible: Bool) {
         guard isPopoverVisible != visible else { return }
         isPopoverVisible = visible

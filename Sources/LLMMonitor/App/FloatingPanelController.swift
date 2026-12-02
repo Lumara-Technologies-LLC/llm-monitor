@@ -34,24 +34,21 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
 
         let panel = FloatingPanel(
             contentRect: initialFrame,
-            styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView, .resizable],
+            styleMask: [.nonactivatingPanel, .borderless],
             backing: .buffered,
             defer: false
         )
-        panel.titleVisibility = .hidden
-        panel.titlebarAppearsTransparent = true
-        panel.standardWindowButton(.closeButton)?.isHidden = true
-        panel.standardWindowButton(.miniaturizeButton)?.isHidden = true
-        panel.standardWindowButton(.zoomButton)?.isHidden = true
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.isMovableByWindowBackground = true
+        // Keep background window dragging off so AppKit never hijacks clicks on HUD buttons.
+        // Dragging is handled explicitly by HUDDragArea in the HUD header bar.
+        panel.isMovableByWindowBackground = false
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = true
         panel.hidesOnDeactivate = false
-        panel.minSize = NSSize(width: 280, height: 116)
-        panel.maxSize = NSSize(width: 560, height: 520)
+        panel.ignoresMouseEvents = viewModel.config.floatingWidgetClickThrough
+        panel.alphaValue = viewModel.config.floatingWidgetClickThrough ? 0.84 : 1.0
 
         self.panel = panel
 
@@ -73,7 +70,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     private func attachContentViewIfNeeded() {
         guard panel.contentView == nil else { return }
         let frameSize = panel.frame.size
-        let hostingView = NSHostingView(rootView: FloatingWidgetView(viewModel: viewModel))
+        let hostingView = FirstMouseHostingView(rootView: FloatingWidgetView(viewModel: viewModel))
         hostingView.wantsLayer = true
         hostingView.layer?.backgroundColor = NSColor.clear.cgColor
 
@@ -99,6 +96,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         withObservationTracking {
             _ = viewModel.isFloatingWidgetVisible
             _ = viewModel.config.floatingWidgetCompact
+            _ = viewModel.config.floatingWidgetClickThrough
             syncState()
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
@@ -112,6 +110,15 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         if compact != lastCompactMode {
             lastCompactMode = compact
             resizeForMode(compact: compact)
+        }
+
+        let clickThrough = viewModel.config.floatingWidgetClickThrough
+        if panel.ignoresMouseEvents != clickThrough {
+            panel.ignoresMouseEvents = clickThrough
+        }
+        let targetAlpha: CGFloat = clickThrough ? 0.84 : 1.0
+        if abs(panel.alphaValue - targetAlpha) > 0.01 {
+            panel.alphaValue = targetAlpha
         }
 
         if viewModel.isFloatingWidgetVisible {
@@ -154,6 +161,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.isUpdatingFrame = false
+                self.panel.invalidateShadow()
                 self.persistFrame(clamped)
             }
         }
@@ -245,7 +253,15 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     }
 }
 
+private final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+}
+
 private final class FloatingHUDContainerView: NSView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true

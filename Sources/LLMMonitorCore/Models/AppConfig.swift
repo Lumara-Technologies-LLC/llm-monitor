@@ -43,6 +43,7 @@ public struct AppConfig: Codable, Sendable, Equatable {
     public var enableCloudReachabilityProbe: Bool
     public var showFloatingWidgetOnLaunch: Bool
     public var floatingWidgetCompact: Bool
+    public var floatingWidgetClickThrough: Bool
     public var fleetDashboardURL: String
     public var customEndpoints: [CustomRemoteEndpoint]
     public var enableQuotaAlerts: Bool
@@ -59,6 +60,7 @@ public struct AppConfig: Codable, Sendable, Equatable {
         enableCloudReachabilityProbe: Bool = true,
         showFloatingWidgetOnLaunch: Bool = true,
         floatingWidgetCompact: Bool = false,
+        floatingWidgetClickThrough: Bool = false,
         fleetDashboardURL: String = "",
         customEndpoints: [CustomRemoteEndpoint] = [],
         enableQuotaAlerts: Bool = true,
@@ -74,6 +76,7 @@ public struct AppConfig: Codable, Sendable, Equatable {
         self.enableCloudReachabilityProbe = enableCloudReachabilityProbe
         self.showFloatingWidgetOnLaunch = showFloatingWidgetOnLaunch
         self.floatingWidgetCompact = floatingWidgetCompact
+        self.floatingWidgetClickThrough = floatingWidgetClickThrough
         self.fleetDashboardURL = fleetDashboardURL
         self.customEndpoints = customEndpoints
         self.enableQuotaAlerts = enableQuotaAlerts
@@ -93,6 +96,7 @@ public struct AppConfig: Codable, Sendable, Equatable {
         case enableCloudReachabilityProbe
         case showFloatingWidgetOnLaunch
         case floatingWidgetCompact
+        case floatingWidgetClickThrough
         case fleetDashboardURL
         case customEndpoints
         case enableQuotaAlerts
@@ -113,6 +117,7 @@ public struct AppConfig: Codable, Sendable, Equatable {
         self.enableCloudReachabilityProbe = try container.decodeIfPresent(Bool.self, forKey: .enableCloudReachabilityProbe) ?? true
         self.showFloatingWidgetOnLaunch = try container.decodeIfPresent(Bool.self, forKey: .showFloatingWidgetOnLaunch) ?? true
         self.floatingWidgetCompact = try container.decodeIfPresent(Bool.self, forKey: .floatingWidgetCompact) ?? false
+        self.floatingWidgetClickThrough = try container.decodeIfPresent(Bool.self, forKey: .floatingWidgetClickThrough) ?? false
         self.fleetDashboardURL = try container.decodeIfPresent(String.self, forKey: .fleetDashboardURL) ?? ""
         self.customEndpoints = try container.decodeIfPresent([CustomRemoteEndpoint].self, forKey: .customEndpoints) ?? []
         self.enableQuotaAlerts = try container.decodeIfPresent(Bool.self, forKey: .enableQuotaAlerts) ?? true

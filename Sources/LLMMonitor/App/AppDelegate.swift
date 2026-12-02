@@ -237,7 +237,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             window.titlebarAppearsTransparent = true
             window.backgroundColor = .clear
             window.isOpaque = false
-            window.isMovableByWindowBackground = true
+            window.isMovableByWindowBackground = false
 
             let hostingView = NSHostingView(rootView: rootView)
             hostingView.wantsLayer = true
@@ -291,7 +291,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             window.titlebarAppearsTransparent = true
             window.backgroundColor = .clear
             window.isOpaque = false
-            window.isMovableByWindowBackground = true
+            window.isMovableByWindowBackground = false
 
             let hostingView = NSHostingView(rootView: rootView)
             hostingView.wantsLayer = true

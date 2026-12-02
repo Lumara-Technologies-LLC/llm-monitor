@@ -287,6 +287,7 @@ struct CloudUsageSectionView: View {
                                 }
                                 .foregroundStyle(Theme.coolStart)
                                 .padding(.top, 2)
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                         }

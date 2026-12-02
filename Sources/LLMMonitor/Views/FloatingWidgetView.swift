@@ -1,3 +1,4 @@
+import AppKit
 import LLMMonitorCore
 import SwiftUI
 
@@ -28,25 +29,29 @@ struct FloatingWidgetView: View {
 
     private var headerRow: some View {
         HStack(spacing: 6) {
-            Circle()
-                .fill(Theme.color(for: snapshot.overallHealth))
-                .frame(width: 7, height: 7)
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(Theme.color(for: snapshot.overallHealth))
+                    .frame(width: 7, height: 7)
 
-            Text("LLMMonitor")
-                .font(.caption.weight(.bold))
-                .foregroundStyle(.primary)
+                Text("LLMMonitor")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.primary)
 
-            if viewModel.isRefreshing {
-                ProgressView()
-                    .controlSize(.mini)
-                    .scaleEffect(0.7)
-            } else if let updated = viewModel.lastUpdated {
-                Text(Formatters.relativeTime(updated))
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.tertiary)
+                if viewModel.isRefreshing {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .scaleEffect(0.7)
+                } else if let updated = viewModel.lastUpdated {
+                    Text(Formatters.relativeTime(updated))
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                }
+
+                Spacer(minLength: 4)
             }
-
-            Spacer()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(HUDDragArea())
 
             hudControls
         }
@@ -56,6 +61,14 @@ struct FloatingWidgetView: View {
         HStack(spacing: 4) {
             hudControlButton(symbol: "arrow.clockwise", help: "Refresh Now") {
                 Task { await viewModel.refreshNow() }
+            }
+            hudControlButton(
+                symbol: viewModel.config.floatingWidgetClickThrough ? "cursorarrow.slash" : "cursorarrow",
+                help: viewModel.config.floatingWidgetClickThrough
+                    ? "Click-Through Enabled (unlock from menu bar or Settings)"
+                    : "Enable Click-Through (clicks pass straight through HUD)"
+            ) {
+                viewModel.setFloatingWidgetClickThrough(!viewModel.config.floatingWidgetClickThrough)
             }
             hudControlButton(
                 symbol: isCompact ? "rectangle.expand.vertical" : "rectangle.compress.vertical",
@@ -76,6 +89,7 @@ struct FloatingWidgetView: View {
                 .foregroundStyle(.secondary)
                 .frame(width: 22, height: 22)
                 .background(Circle().fill(Color.primary.opacity(0.08)))
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .help(help)
@@ -454,5 +468,22 @@ struct FloatingWidgetView: View {
             if l != r { return l > r }
             return lhs.provider < rhs.provider
         }
+    }
+}
+
+private struct HUDDragArea: NSViewRepresentable {
+    func makeNSView(context: Context) -> HUDDragNSView {
+        HUDDragNSView()
+    }
+
+    func updateNSView(_ nsView: HUDDragNSView, context: Context) {}
+}
+
+private final class HUDDragNSView: NSView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.performDrag(with: event)
     }
 }

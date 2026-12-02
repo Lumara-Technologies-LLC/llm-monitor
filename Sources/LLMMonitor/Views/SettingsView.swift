@@ -321,6 +321,7 @@ struct SettingsView: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .liquidGlassCapsule(interactive: true)
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }
@@ -411,6 +412,7 @@ struct SettingsView: View {
 
                     Toggle("Show Floating HUD on Launch", isOn: $draft.showFloatingWidgetOnLaunch)
                     Toggle("Compact 3-Row Floating HUD", isOn: $draft.floatingWidgetCompact)
+                    Toggle("Click-Through Floating HUD (ignore mouse clicks)", isOn: $draft.floatingWidgetClickThrough)
                     Toggle("Floating HUD Currently Visible", isOn: $viewModel.isFloatingWidgetVisible)
                 }
                 .font(.callout)
@@ -454,16 +456,19 @@ struct SettingsView: View {
                     HStack(spacing: 6) {
                         ForEach([12.0, 16.84, 22.0, 30.0], id: \.self) { rate in
                             let selected = abs(draft.electricityRateCentsPerKWh - rate) < 0.01
-                            Button("\(Self.formatRateInput(rate))¢") {
+                            Button {
                                 draft.electricityRateCentsPerKWh = rate
                                 electricityRateText = Self.formatRateInput(rate)
+                            } label: {
+                                Text("\(Self.formatRateInput(rate))¢")
+                                    .font(.caption.monospacedDigit().weight(selected ? .semibold : .regular))
+                                    .foregroundStyle(selected ? Theme.coolStart : .secondary)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                                    .liquidGlassCapsule(tint: selected ? Theme.coolStart.opacity(0.22) : nil, interactive: true)
+                                    .contentShape(Capsule())
                             }
                             .buttonStyle(.plain)
-                            .font(.caption.monospacedDigit().weight(selected ? .semibold : .regular))
-                            .foregroundStyle(selected ? Theme.coolStart : .secondary)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .liquidGlassCapsule(tint: selected ? Theme.coolStart.opacity(0.22) : nil, interactive: true)
                         }
                         Spacer()
                     }
@@ -503,15 +508,18 @@ struct SettingsView: View {
                     HStack(spacing: 6) {
                         ForEach([5.0, 10.0, 15.0, 30.0, 60.0], id: \.self) { sec in
                             let selected = Int(draft.pollIntervalSeconds.rounded()) == Int(sec)
-                            Button("\(Int(sec))s") {
+                            Button {
                                 draft.pollIntervalSeconds = sec
+                            } label: {
+                                Text("\(Int(sec))s")
+                                    .font(.caption.monospacedDigit().weight(selected ? .semibold : .regular))
+                                    .foregroundStyle(selected ? Theme.coolStart : .secondary)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                                    .liquidGlassCapsule(tint: selected ? Theme.coolStart.opacity(0.22) : nil, interactive: true)
+                                    .contentShape(Capsule())
                             }
                             .buttonStyle(.plain)
-                            .font(.caption.monospacedDigit().weight(selected ? .semibold : .regular))
-                            .foregroundStyle(selected ? Theme.coolStart : .secondary)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .liquidGlassCapsule(tint: selected ? Theme.coolStart.opacity(0.22) : nil, interactive: true)
                         }
                         Spacer()
                     }
@@ -644,6 +652,7 @@ struct SettingsView: View {
                                 .padding(.horizontal, 9)
                                 .padding(.vertical, 4.5)
                                 .liquidGlassCapsule(tint: isActive ? Theme.coolStart.opacity(0.20) : nil, interactive: true)
+                                .contentShape(Capsule())
                             }
                             .buttonStyle(.plain)
                         }

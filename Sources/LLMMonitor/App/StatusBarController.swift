@@ -17,6 +17,9 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     private var isStopped = false
     private var lastRenderedTitle: String?
     private var lastRenderedCritical: Bool?
+    private var globalClickMonitor: Any?
+    private var localEventMonitor: Any?
+    private var resignActiveObserver: NSObjectProtocol?
 
     init(
         viewModel: MonitorViewModel,
@@ -50,6 +53,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
 
     func stop() {
         isStopped = true
+        removePopoverDismissObservers()
         popover.performClose(nil)
         popover.contentViewController = nil
         viewModel.setPopoverVisible(false)
@@ -62,13 +66,16 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         button.image = cachedIcon
         button.target = self
         button.action = #selector(handleStatusItemClick(_:))
-        button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        button.sendAction(on: [.leftMouseDown, .rightMouseDown])
         updateButtonAppearance()
     }
 
     private func configurePopover() {
         popover.contentSize = NSSize(width: 540, height: 660)
-        popover.behavior = .transient
+        // Use .applicationDefined with passive monitors instead of .transient so
+        // outside clicks pass straight through to other apps without being swallowed,
+        // and the popover never gets stuck open on another monitor.
+        popover.behavior = .applicationDefined
         popover.animates = true
         popover.delegate = self
     }
@@ -142,6 +149,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     }
 
     func popoverDidClose(_ notification: Notification) {
+        removePopoverDismissObservers()
         popover.contentViewController = nil
         viewModel.setPopoverVisible(false)
     }
@@ -149,7 +157,8 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     @objc
     private func handleStatusItemClick(_ sender: NSStatusBarButton) {
         let event = NSApp.currentEvent
-        let isRightClick = event?.type == .rightMouseUp
+        let isRightClick = event?.type == .rightMouseDown
+            || event?.type == .rightMouseUp
             || (event?.modifierFlags.contains(.control) == true)
 
         if isRightClick {
@@ -161,21 +170,86 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
 
     private func togglePopover(relativeTo button: NSStatusBarButton) {
         if popover.isShown {
-            popover.performClose(nil)
+            closePopover()
         } else {
             if popover.contentViewController == nil {
                 popover.contentViewController = makePopoverContentViewController()
             }
             viewModel.setPopoverVisible(true)
+            NSApp.activate()
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
+            installPopoverDismissObservers()
+        }
+    }
+
+    private func closePopover() {
+        removePopoverDismissObservers()
+        guard popover.isShown else { return }
+        popover.performClose(nil)
+    }
+
+    private func installPopoverDismissObservers() {
+        removePopoverDismissObservers()
+
+        globalClickMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown]
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.closePopover()
+            }
+        }
+
+        localEventMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .keyDown]
+        ) { [weak self] event in
+            guard let self, self.popover.isShown else { return event }
+            if event.type == .keyDown {
+                if event.keyCode == 53 {
+                    self.closePopover()
+                    return nil
+                }
+                return event
+            }
+            let popoverWindow = self.popover.contentViewController?.view.window
+            let statusButtonWindow = self.statusItem.button?.window
+            if let targetWindow = event.window,
+               targetWindow !== popoverWindow,
+               targetWindow !== statusButtonWindow,
+               targetWindow.level.rawValue <= NSWindow.Level.floating.rawValue {
+                self.closePopover()
+            }
+            return event
+        }
+
+        resignActiveObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.closePopover()
+            }
+        }
+    }
+
+    private func removePopoverDismissObservers() {
+        if let globalClickMonitor {
+            NSEvent.removeMonitor(globalClickMonitor)
+            self.globalClickMonitor = nil
+        }
+        if let localEventMonitor {
+            NSEvent.removeMonitor(localEventMonitor)
+            self.localEventMonitor = nil
+        }
+        if let resignActiveObserver {
+            NotificationCenter.default.removeObserver(resignActiveObserver)
+            self.resignActiveObserver = nil
         }
     }
 
     private func showContextMenu(from button: NSStatusBarButton) {
-        if popover.isShown {
-            popover.performClose(nil)
-        }
+        closePopover()
 
         let menu = NSMenu()
 
@@ -191,6 +265,15 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         let toggleWidgetItem = NSMenuItem(title: widgetTitle, action: #selector(menuToggleFloatingWidget), keyEquivalent: "w")
         toggleWidgetItem.target = self
         menu.addItem(toggleWidgetItem)
+
+        let clickThroughItem = NSMenuItem(
+            title: "Click-Through Floating HUD",
+            action: #selector(menuToggleHUDClickThrough),
+            keyEquivalent: ""
+        )
+        clickThroughItem.target = self
+        clickThroughItem.state = viewModel.config.floatingWidgetClickThrough ? .on : .off
+        menu.addItem(clickThroughItem)
 
         menu.addItem(.separator())
 
@@ -224,6 +307,11 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     @objc
     private func menuToggleFloatingWidget() {
         viewModel.toggleFloatingWidget()
+    }
+
+    @objc
+    private func menuToggleHUDClickThrough() {
+        viewModel.setFloatingWidgetClickThrough(!viewModel.config.floatingWidgetClickThrough)
     }
 
     @objc

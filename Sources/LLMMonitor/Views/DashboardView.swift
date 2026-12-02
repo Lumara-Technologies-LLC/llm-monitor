@@ -132,6 +132,7 @@ struct DashboardView: View {
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
                         .liquidGlassCapsule(tint: status.color.opacity(0.16), interactive: true)
+                        .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
                     .help("Toggle collector signals & latency details")
@@ -200,8 +201,15 @@ struct DashboardView: View {
                     Button("Open Dashboard Window") {
                         onPopOut()
                     }
-                    Divider()
                 }
+                Button(
+                    viewModel.config.floatingWidgetClickThrough
+                        ? "Disable HUD Click-Through"
+                        : "Enable HUD Click-Through"
+                ) {
+                    viewModel.setFloatingWidgetClickThrough(!viewModel.config.floatingWidgetClickThrough)
+                }
+                Divider()
                 Button("Quit LLMMonitor", role: .destructive) {
                     onQuit()
                 }
@@ -211,6 +219,7 @@ struct DashboardView: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 28, height: 28)
                     .liquidGlassControl(in: Circle(), interactive: true)
+                    .contentShape(Circle())
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
@@ -234,6 +243,7 @@ struct DashboardView: View {
                     tint: isActive ? Theme.coolStart.opacity(0.24) : nil,
                     interactive: true
                 )
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .help(help)
@@ -545,6 +555,7 @@ struct DashboardView: View {
                             Capsule(style: .continuous)
                                 .fill(isCopied ? Theme.coolEnd.opacity(0.16) : Color.primary.opacity(0.08))
                         )
+                        .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
                     .help("Copy \(best.copyValue)")
@@ -626,6 +637,7 @@ struct DashboardView: View {
                         .frame(minHeight: 84, alignment: .center)
                 }
             }
+            .contentShape(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -656,6 +668,7 @@ struct DashboardView: View {
                                     .font(.system(size: 9, weight: .semibold))
                                     .foregroundStyle(.tertiary)
                             }
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
