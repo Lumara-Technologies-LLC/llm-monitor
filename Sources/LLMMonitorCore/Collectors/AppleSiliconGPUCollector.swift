@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import IOKit
+import os
 
 public enum LocalHardwareReaderError: Error, Sendable, Equatable, LocalizedError {
     case gpuServiceUnavailable
@@ -17,6 +18,54 @@ public enum LocalHardwareReaderError: Error, Sendable, Equatable, LocalizedError
 }
 
 public struct SystemLocalHardwareReader: LocalHardwareReader {
+    private static let cachedPageSize: UInt64 = {
+        let hostPort = mach_host_self()
+        defer {
+            mach_port_deallocate(mach_task_self_, hostPort)
+        }
+        var pageSize: vm_size_t = 0
+        let pageKR = host_page_size(hostPort, &pageSize)
+        return (pageKR == KERN_SUCCESS && pageSize > 0) ? UInt64(pageSize) : 16_384
+    }()
+
+    private static let cachedCPUBrandString: String? = readCPUBrandString()
+
+    private static let excludedNames: Set<String> = [
+        "llmmonitor",
+        "cursoruiviewservice",
+        "mtlcompilerservice",
+        "audiocomponentregistrar",
+        "textcomposerd"
+    ]
+
+    private static let excludedPathTokens: [String] = [
+        "/llmmonitor",
+        "/cursoruiviewservice",
+        "/mtlcompilerservice",
+        "/audiocomponentregistrar",
+        "/textcomposerd"
+    ]
+
+    private static let runtimeTokens: [String] = [
+        "ollama",
+        "mtplx",
+        "llama-server",
+        "vllm",
+        "lm studio",
+        "lm-studio",
+        "lmstudio",
+        "mlx_lm",
+        "mlx-lm"
+    ]
+
+    private static let helperTokens: [String] = [
+        "helper",
+        "renderer",
+        "gpu",
+        "plugin",
+        "crashpad"
+    ]
+
     public init() {}
 
     public func readGPU() throws -> IOKitGPUReading {
@@ -47,7 +96,7 @@ public struct SystemLocalHardwareReader: LocalHardwareReader {
 
             let perf = properties["PerformanceStatistics"] as? [String: Any] ?? [:]
             let model = Self.extractString(properties["model"])
-                ?? Self.readCPUBrandString()
+                ?? Self.cachedCPUBrandString
                 ?? "Apple Silicon GPU"
             let coreCount = Self.extractInt(properties["gpu-core-count"]) ?? 0
             let deviceUtil = Self.extractDouble(perf["Device Utilization %"]) ?? 0
@@ -81,9 +130,7 @@ public struct SystemLocalHardwareReader: LocalHardwareReader {
             mach_port_deallocate(mach_task_self_, hostPort)
         }
 
-        var pageSize: vm_size_t = 0
-        let pageKR = host_page_size(hostPort, &pageSize)
-        let resolvedPageSize: UInt64 = (pageKR == KERN_SUCCESS && pageSize > 0) ? UInt64(pageSize) : 16_384
+        let resolvedPageSize = Self.cachedPageSize
 
         var vmStats = vm_statistics64_data_t()
         var count = mach_msg_type_number_t(
@@ -126,6 +173,14 @@ public struct SystemLocalHardwareReader: LocalHardwareReader {
         let path: String
     }
 
+    private struct CachedProcessEntry: Sendable {
+        let name: String
+        let path: String
+        let isRelevant: Bool
+    }
+
+    private static let pidCache = OSAllocatedUnfairLock<[pid_t: CachedProcessEntry]>(initialState: [:])
+
     public func listLLMProcesses() -> [LocalProcessInfo] {
         let estimatedCount = Darwin.proc_listallpids(nil, 0)
         guard estimatedCount > 0 else {
@@ -145,59 +200,95 @@ public struct SystemLocalHardwareReader: LocalHardwareReader {
         }
 
         let countToInspect = min(Int(actualCount), pids.count)
+        let previousCache = Self.pidCache.withLock { $0 }
+        var nextCache: [pid_t: CachedProcessEntry] = Dictionary(minimumCapacity: countToInspect)
         var rawEntries: [RawProcessEntry] = []
-        rawEntries.reserveCapacity(countToInspect)
+        rawEntries.reserveCapacity(64)
+
+        var nameBuffer = [CChar](repeating: 0, count: 256)
+        var pathBuffer = [CChar](repeating: 0, count: 4096)
 
         for index in 0..<countToInspect {
             let pid = pids[index]
             guard pid > 0 else { continue }
 
-            var nameBuffer = [CChar](repeating: 0, count: 256)
             let nameLen = nameBuffer.withUnsafeMutableBytes { rawBuffer -> Int32 in
                 guard let baseAddress = rawBuffer.baseAddress else { return 0 }
                 return Darwin.proc_name(pid, baseAddress, UInt32(rawBuffer.count))
             }
-            let procName = nameLen > 0 ? Self.decodeCString(nameBuffer) : ""
+            let procName = nameLen > 0 ? Self.decodeCString(nameBuffer, length: Int(nameLen)) : ""
 
-            var pathBuffer = [CChar](repeating: 0, count: 4096)
+            if let cached = previousCache[pid], cached.name == procName {
+                nextCache[pid] = cached
+                if cached.isRelevant {
+                    rawEntries.append(RawProcessEntry(pid: pid, name: procName, path: cached.path))
+                }
+                continue
+            }
+
             let pathLen = pathBuffer.withUnsafeMutableBytes { rawBuffer -> Int32 in
                 guard let baseAddress = rawBuffer.baseAddress else { return 0 }
                 return Darwin.proc_pidpath(pid, baseAddress, UInt32(rawBuffer.count))
             }
-            let procPath = pathLen > 0 ? Self.decodeCString(pathBuffer) : ""
+            let procPath = pathLen > 0 ? Self.decodeCString(pathBuffer, length: Int(pathLen)) : ""
 
-            if !procName.isEmpty || !procPath.isEmpty {
+            let relevant = Self.isRelevantProcess(name: procName, path: procPath)
+            nextCache[pid] = CachedProcessEntry(name: procName, path: procPath, isRelevant: relevant)
+            if relevant {
                 rawEntries.append(RawProcessEntry(pid: pid, name: procName, path: procPath))
             }
         }
 
+        let finalizedCache = nextCache
+        Self.pidCache.withLock { $0 = finalizedCache }
         return Self.classifyAndGroupProcesses(rawEntries)
+    }
+
+    private static func isRelevantProcess(name: String, path: String) -> Bool {
+        guard !name.isEmpty || !path.isEmpty else { return false }
+        let lowerName = name.lowercased()
+        let lowerPath = path.lowercased()
+        let lastComponent = fastLastPathComponent(path).lowercased()
+        if isExcludedProcess(lowerName: lowerName, lastComponent: lastComponent, lowerPath: lowerPath) {
+            return false
+        }
+        return matchesKnownRuntimeProcess(lowerName: lowerName, lastComponent: lastComponent, lowerPath: lowerPath)
+            || normalizedAgentName(lowerName: lowerName, lastComponent: lastComponent, lowerPath: lowerPath) != nil
     }
 
     @inline(__always)
     private static func utf8Contains(_ haystack: String, _ needle: String) -> Bool {
-        let h = Array(haystack.utf8)
-        let n = Array(needle.utf8)
+        let h = haystack.utf8
+        let n = needle.utf8
         let nCount = n.count
         guard nCount > 0 else { return true }
-        guard h.count >= nCount else { return false }
-        let first = n[0]
-        let limit = h.count - nCount
-        var i = 0
-        while i <= limit {
-            if h[i] == first {
+        let hCount = h.count
+        guard hCount >= nCount else { return false }
+
+        let first = n[n.startIndex]
+        let nSecond = n.index(after: n.startIndex)
+        let nEnd = n.endIndex
+        let limit = hCount - nCount
+
+        var hStart = h.startIndex
+        var offset = 0
+        while offset <= limit {
+            if h[hStart] == first {
+                var hi = h.index(after: hStart)
+                var ni = nSecond
                 var match = true
-                var j = 1
-                while j < nCount {
-                    if h[i + j] != n[j] {
+                while ni < nEnd {
+                    if h[hi] != n[ni] {
                         match = false
                         break
                     }
-                    j += 1
+                    hi = h.index(after: hi)
+                    ni = n.index(after: ni)
                 }
                 if match { return true }
             }
-            i += 1
+            hStart = h.index(after: hStart)
+            offset += 1
         }
         return false
     }
@@ -271,15 +362,6 @@ public struct SystemLocalHardwareReader: LocalHardwareReader {
     }
 
     private static func isExcludedProcess(lowerName: String, lastComponent: String, lowerPath: String) -> Bool {
-
-        let excludedNames: Set<String> = [
-            "llmmonitor",
-            "cursoruiviewservice",
-            "mtlcompilerservice",
-            "audiocomponentregistrar",
-            "textcomposerd"
-        ]
-
         if excludedNames.contains(lowerName) || excludedNames.contains(lastComponent) {
             return true
         }
@@ -289,26 +371,13 @@ public struct SystemLocalHardwareReader: LocalHardwareReader {
         if lowerPath.hasPrefix("/system/library/") {
             return true
         }
-        for excluded in excludedNames where utf8Contains(lowerPath, "/\(excluded)") {
+        for token in excludedPathTokens where utf8Contains(lowerPath, token) {
             return true
         }
         return false
     }
 
     private static func matchesKnownRuntimeProcess(lowerName: String, lastComponent: String, lowerPath: String) -> Bool {
-
-        let runtimeTokens = [
-            "ollama",
-            "mtplx",
-            "llama-server",
-            "vllm",
-            "lm studio",
-            "lm-studio",
-            "lmstudio",
-            "mlx_lm",
-            "mlx-lm"
-        ]
-
         for token in runtimeTokens {
             if utf8Contains(lowerName, token) || utf8Contains(lastComponent, token) {
                 return true
@@ -404,7 +473,6 @@ public struct SystemLocalHardwareReader: LocalHardwareReader {
         func isHelper(_ entry: RawProcessEntry) -> Bool {
             let lowerName = entry.name.lowercased()
             let lastComponent = fastLastPathComponent(entry.path).lowercased()
-            let helperTokens = ["helper", "renderer", "gpu", "plugin", "crashpad"]
             return helperTokens.contains { utf8Contains(lowerName, $0) || utf8Contains(lastComponent, $0) }
         }
 
@@ -460,9 +528,16 @@ public struct SystemLocalHardwareReader: LocalHardwareReader {
         return brand.isEmpty ? nil : brand
     }
 
-    private static func decodeCString(_ buffer: [CChar]) -> String {
-        let bytes = buffer.prefix(while: { $0 != 0 }).map { UInt8(bitPattern: $0) }
-        return String(decoding: bytes, as: UTF8.self)
+    private static func decodeCString(_ buffer: [CChar], length: Int? = nil) -> String {
+        let maxCount = length.map { min(max($0, 0), buffer.count) } ?? buffer.count
+        guard maxCount > 0 else { return "" }
+        return buffer.withUnsafeBytes { rawBuffer -> String in
+            let bytes = rawBuffer.prefix(maxCount)
+            if let nulIndex = bytes.firstIndex(of: 0) {
+                return String(decoding: bytes[..<nulIndex], as: UTF8.self)
+            }
+            return String(decoding: bytes, as: UTF8.self)
+        }
     }
 
     private static func mapThermalState(_ state: ProcessInfo.ThermalState) -> ThermalLevel {

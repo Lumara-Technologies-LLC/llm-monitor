@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var settingsWindow: NSWindow?
     private var workspaceObservers: [NSObjectProtocol] = []
     private var distributedObservers: [NSObjectProtocol] = []
+    private var powerStateObserver: NSObjectProtocol?
     private var wakeRefreshTask: Task<Void, Never>?
     private var isScreenAsleep = false
     private var isSystemAsleep = false
@@ -113,12 +114,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
         )
 
+        vm.setLowPowerMode(ProcessInfo.processInfo.isLowPowerModeEnabled)
+        powerStateObserver = NotificationCenter.default.addObserver(
+            forName: Notification.Name.NSProcessInfoPowerStateDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.viewModel?.setLowPowerMode(ProcessInfo.processInfo.isLowPowerModeEnabled)
+            }
+        }
+
         vm.start()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         wakeRefreshTask?.cancel()
         wakeRefreshTask = nil
+
+        if let powerStateObserver {
+            NotificationCenter.default.removeObserver(powerStateObserver)
+            self.powerStateObserver = nil
+        }
 
         let workspaceNC = NSWorkspace.shared.notificationCenter
         for observer in workspaceObservers {
@@ -149,6 +166,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         } else if closedWindow === settingsWindow {
             settingsWindow = nil
         }
+    }
+
+    func windowDidMiniaturize(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window === dashboardWindow else { return }
+        viewModel?.setDashboardWindowVisible(false)
+    }
+
+    func windowDidDeminiaturize(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window === dashboardWindow else { return }
+        viewModel?.setDashboardWindowVisible(true)
+    }
+
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window === dashboardWindow else { return }
+        let visible = !window.isMiniaturized && window.occlusionState.contains(.visible)
+        viewModel?.setDashboardWindowVisible(visible)
     }
 
     func openPopOutDashboard() {

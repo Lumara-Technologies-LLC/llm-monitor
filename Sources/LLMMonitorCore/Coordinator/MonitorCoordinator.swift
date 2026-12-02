@@ -46,6 +46,7 @@ public actor MonitorCoordinator {
     private var pollingTask: Task<Void, Never>?
     private var snapshotHandler: (@Sendable (TelemetrySnapshot) -> Void)?
     private var activityMode: PollingActivityMode = .active
+    private var isLowPowerMode: Bool = false
     private var lastFullRefreshAt: Date?
 
     public static func makeDefault(configStore: ConfigStore = ConfigStore()) -> MonitorCoordinator {
@@ -82,6 +83,17 @@ public actor MonitorCoordinator {
 
     public func currentActivityMode() -> PollingActivityMode {
         activityMode
+    }
+
+    public func currentLowPowerMode() -> Bool {
+        isLowPowerMode
+    }
+
+    public func setLowPowerMode(_ enabled: Bool) {
+        guard enabled != isLowPowerMode else { return }
+        isLowPowerMode = enabled
+        guard activityMode != .paused, let handler = snapshotHandler else { return }
+        schedulePollingLoop(onSnapshot: handler, immediateRefresh: false)
     }
 
     public func latestSnapshot() -> TelemetrySnapshot {
@@ -168,7 +180,8 @@ public actor MonitorCoordinator {
                 let (remote, sources) = await remoteCollector.collect(
                     config: activeConfig,
                     now: now,
-                    forceNodesRefresh: forceNodesRefresh
+                    forceNodesRefresh: forceNodesRefresh,
+                    menuBarOnly: !includeDetailedCollectors
                 )
                 return .remote(remote, sources)
             }
@@ -265,11 +278,16 @@ public actor MonitorCoordinator {
         let clampedInterval = min(max(safeInterval, Self.minimumPollIntervalSeconds), 300.0)
         switch activityMode {
         case .active:
+            if isLowPowerMode {
+                return min(max(clampedInterval * 2.0, 20.0), 300.0)
+            }
             return clampedInterval
-        case .menuBarOnly:
-            return max(clampedInterval, Self.menuBarOnlyMinIntervalSeconds)
-        case .paused:
-            return max(clampedInterval, Self.menuBarOnlyMinIntervalSeconds)
+        case .menuBarOnly, .paused:
+            let base = max(clampedInterval, Self.menuBarOnlyMinIntervalSeconds)
+            if isLowPowerMode {
+                return min(max(base, 60.0), 300.0)
+            }
+            return base
         }
     }
 
@@ -294,7 +312,8 @@ public actor MonitorCoordinator {
                 }
 
                 let sleepSeconds = await self.effectivePollIntervalSeconds()
-                let toleranceSeconds = max(1.0, sleepSeconds * 0.2)
+                let lowPower = await self.currentLowPowerMode()
+                let toleranceSeconds = max(1.0, sleepSeconds * (lowPower ? 0.30 : 0.20))
                 try? await Task.sleep(for: .seconds(sleepSeconds), tolerance: .seconds(toleranceSeconds))
                 guard !Task.isCancelled else { break }
 

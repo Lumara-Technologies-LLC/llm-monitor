@@ -468,6 +468,75 @@ final class RemoteFleetCollectorTests: XCTestCase {
         XCTAssertEqual(tabbyNode.loadedModels, ["Tabby-Model-70B-exl3"])
     }
 
+    func testMenuBarOnlySkipsUsageRoutingAndNonGPUDirectWhilePreservingCachedState() async throws {
+        let transport = MockHTTPTransport()
+        configureDefaultFleetRoutes(on: transport)
+
+        transport.setJSON(
+            "http://192.0.2.10:8081/engine",
+            json: #"{"status":"ready","backend":"exl3","model":"Qwen3.8-Flash-Next"}"#
+        )
+        transport.setJSON(
+            "http://192.0.2.10:8081/v1/models",
+            json: #"{"data":[{"id":"Qwen3.8-Flash-Next"}]}"#
+        )
+        let dcgmMetrics = """
+        DCGM_FI_DEV_GPU_UTIL{gpu="0",modelName="NVIDIA RTX A6000",Hostname="gpu-node-3"} 50
+        DCGM_FI_DEV_FB_USED{gpu="0",modelName="NVIDIA RTX A6000",Hostname="gpu-node-3"} 10000
+        DCGM_FI_DEV_FB_FREE{gpu="0",modelName="NVIDIA RTX A6000",Hostname="gpu-node-3"} 39152
+        DCGM_FI_DEV_GPU_TEMP{gpu="0",modelName="NVIDIA RTX A6000",Hostname="gpu-node-3"} 65
+        DCGM_FI_DEV_POWER_USAGE{gpu="0",modelName="NVIDIA RTX A6000",Hostname="gpu-node-3"} 180
+        """
+        transport.setData("http://192.0.2.40:9400/metrics", statusCode: 200, data: Data(dcgmMetrics.utf8))
+
+        let config = AppConfig(
+            fleetDashboardURL: "http://192.0.2.10:8765",
+            customEndpoints: [
+                CustomRemoteEndpoint(name: "Primary Gateway", kind: .gateway, baseURL: "http://192.0.2.10:8081"),
+                CustomRemoteEndpoint(name: "DCGM Exporter", kind: .prometheusGPU, baseURL: "http://192.0.2.40:9400")
+            ]
+        )
+
+        let collector = RemoteFleetCollector(
+            transport: transport,
+            fileSystem: MockFileSystemReading(),
+            homeDirectory: "/mock-home"
+        )
+
+        // Poll 1: full active poll seeds caches
+        let (t1, s1) = await collector.collect(config: config, now: fixedNow, forceNodesRefresh: true, menuBarOnly: false)
+        XCTAssertEqual(t1.totalGPUs, 11)
+        XCTAssertEqual(t1.usageByModel24h.count, 1)
+        XCTAssertEqual(t1.lanes.count, 2)
+        XCTAssertEqual(t1.directNodes.count, 2)
+        XCTAssertEqual(s1.first { $0.id == "fleet-dashboard" }?.health, .online)
+
+        let overviewAfter1 = transport.requestCount(matching: "/api/overview")
+        let usageAfter1 = transport.requestCount(matching: "/api/usage")
+        let routingAfter1 = transport.requestCount(matching: "/api/routing")
+        let nodesAfter1 = transport.requestCount(matching: "/api/nodes")
+        let gatewayAfter1 = transport.requestCount(matching: "192.0.2.10:8081")
+        let promAfter1 = transport.requestCount(matching: "192.0.2.40:9400/metrics")
+
+        // Poll 2: lightweight menuBarOnly poll skips /api/usage, /api/routing, /api/nodes, and non-GPU direct endpoints
+        let (t2, s2) = await collector.collect(config: config, now: fixedNow.addingTimeInterval(30), forceNodesRefresh: false, menuBarOnly: true)
+        XCTAssertEqual(transport.requestCount(matching: "/api/overview"), overviewAfter1 + 1)
+        XCTAssertEqual(transport.requestCount(matching: "/api/usage"), usageAfter1)
+        XCTAssertEqual(transport.requestCount(matching: "/api/routing"), routingAfter1)
+        XCTAssertEqual(transport.requestCount(matching: "/api/nodes"), nodesAfter1)
+        XCTAssertEqual(transport.requestCount(matching: "192.0.2.10:8081"), gatewayAfter1)
+        XCTAssertEqual(transport.requestCount(matching: "192.0.2.40:9400/metrics"), promAfter1 + 1)
+
+        // Preserves totalGPUs, cached usage/lanes, cached direct node, and keeps dashboard .online (not degraded)
+        XCTAssertEqual(t2.totalGPUs, 11)
+        XCTAssertEqual(t2.maxTempC, 72.0, accuracy: 0.1)
+        XCTAssertEqual(t2.usageByModel24h.count, 1)
+        XCTAssertEqual(t2.lanes.count, 2)
+        XCTAssertEqual(t2.directNodes.count, 2)
+        XCTAssertEqual(t2.directNodes.first { $0.name == "Primary Gateway" }?.health, .online)
+        XCTAssertEqual(s2.first { $0.id == "fleet-dashboard" }?.health, .online)
+    }
+
     private func configureDefaultFleetRoutes(on transport: MockHTTPTransport) {
         transport.setJSON(
             "http://192.0.2.10:8765/api/overview",

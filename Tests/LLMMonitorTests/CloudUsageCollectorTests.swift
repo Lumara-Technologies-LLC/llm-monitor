@@ -360,6 +360,35 @@ final class CloudUsageCollectorTests: XCTestCase {
         XCTAssertEqual(fs.readCount(atPath: subagentPath), 1)
     }
 
+    func testClaudeSessionParserSkipsNonUsageLinesAndMatchesSpacedUsageKey() async throws {
+        let home = "/mock-home"
+        let fs = MockFileSystemReading()
+        let sessionPath = "\(home)/.claude/projects/demo-proj/mixed-lines.jsonl"
+
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let now = try XCTUnwrap(formatter.date(from: "2026-12-01T22:00:00.000Z"))
+
+        let largePayload = String(repeating: "x", count: 4096)
+        let sessionContent = """
+        {"type":"user","timestamp":"2026-12-01T21:40:00.000Z","message":{"role":"user","content":"\(largePayload)"}}
+        {"type":"tool_result","timestamp":"2026-12-01T21:41:00.000Z","content":"\(largePayload)"}
+        {"timestamp":"2026-12-01T21:42:00.000Z","requestId":"req-spaced","message":{"id":"m1","model":"claude-sonnet-4-5","usage" : {"input_tokens":120,"output_tokens":30}}}
+        {"type":"progress","timestamp":"2026-12-01T21:43:00.000Z","data":{"status":"running"}}
+        {"timestamp":"2026-12-01T21:44:00.000Z","requestId":"req-compact","message":{"id":"m2","model":"claude-sonnet-4-5","usage":{"input_tokens":80,"output_tokens":20}}}
+        """
+        fs.addTextFile(atPath: sessionPath, content: sessionContent, mtime: now)
+
+        let parser = ClaudeSessionParser(fileSystem: fs, homeDirectory: home)
+        let result = await parser.parseUsage(now: now)
+
+        XCTAssertEqual(result.count, 1)
+        XCTAssertEqual(result[0].model, "claude-sonnet-4-5")
+        XCTAssertEqual(result[0].requests24h, 2)
+        XCTAssertEqual(result[0].inputTokens24h, 200)
+        XCTAssertEqual(result[0].outputTokens24h, 50)
+    }
+
     func testDSWorkersAndPassiveReachabilityAndFaultTolerance() async throws {
         let home = "/mock-home"
         let fs = MockFileSystemReading()

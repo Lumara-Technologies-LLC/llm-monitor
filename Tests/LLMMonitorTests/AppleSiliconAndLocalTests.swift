@@ -345,4 +345,112 @@ final class AppleSiliconAndLocalTests: XCTestCase {
         let excludedPIDs: Set<Int32> = [901, 902, 903, 904, 905]
         XCTAssertTrue(grouped.allSatisfy { !excludedPIDs.contains($0.id) })
     }
+
+    func testLocalFileSystemReaderListFilesWithMetadataFiltersByExtensionAndModifiedSince() throws {
+        let rawTempDir = try TestTempDirectory.make(prefix: "LLMMonitorMetaWalk")
+        let tempDir = rawTempDir.resolvingSymlinksInPath()
+        defer { TestTempDirectory.remove(tempDir) }
+
+        let nestedDir = tempDir.appendingPathComponent("sub", isDirectory: true)
+        try FileManager.default.createDirectory(at: nestedDir, withIntermediateDirectories: true)
+
+        let recentJSONL = nestedDir.appendingPathComponent("recent.jsonl")
+        let oldJSONL = nestedDir.appendingPathComponent("old.jsonl")
+        let recentTXT = nestedDir.appendingPathComponent("notes.txt")
+
+        let recentContent = Data("{\"hello\":\"world\"}\n".utf8)
+        let oldContent = Data("{\"old\":true}\n".utf8)
+        try recentContent.write(to: recentJSONL)
+        try oldContent.write(to: oldJSONL)
+        try Data("plain".utf8).write(to: recentTXT)
+
+        let now = Date()
+        let oldDate = now.addingTimeInterval(-10 * 86_400)
+        try FileManager.default.setAttributes([.modificationDate: oldDate], ofItemAtPath: oldJSONL.path)
+
+        let fs = LocalFileSystemReader(allowedRoots: [tempDir.path])
+        let cutoff = now.addingTimeInterval(-7 * 86_400)
+
+        let filtered = fs.listFilesWithMetadata(
+            inDirectory: tempDir.path,
+            matchingExtension: "jsonl",
+            maxDepth: 3,
+            modifiedSince: cutoff
+        )
+        XCTAssertEqual(filtered.count, 1)
+        XCTAssertEqual(URL(fileURLWithPath: filtered[0].path).resolvingSymlinksInPath().path, recentJSONL.path)
+        XCTAssertNotNil(filtered[0].modificationDate)
+        XCTAssertEqual(filtered[0].fileSize, UInt64(recentContent.count))
+
+        let allJSONL = fs.listFilesWithMetadata(
+            inDirectory: tempDir.path,
+            matchingExtension: ".jsonl",
+            maxDepth: 3,
+            modifiedSince: nil
+        )
+        XCTAssertEqual(
+            allJSONL.map { URL(fileURLWithPath: $0.path).resolvingSymlinksInPath().path },
+            [oldJSONL.path, recentJSONL.path]
+        )
+    }
+
+    func testConfigDiscoveryCacheReturnsIdenticalResultsOnRepeatedReads() throws {
+        let rawTempDir = try TestTempDirectory.make(prefix: "LLMMonitorDiscoveryCache")
+        let tempDir = rawTempDir.resolvingSymlinksInPath()
+        defer { TestTempDirectory.remove(tempDir) }
+
+        let fleetDir = tempDir.appendingPathComponent(".config/fleet-models", isDirectory: true)
+        let opencodeDir = tempDir.appendingPathComponent(".config/opencode", isDirectory: true)
+        try FileManager.default.createDirectory(at: fleetDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: opencodeDir, withIntermediateDirectories: true)
+
+        let modelsURL = fleetDir.appendingPathComponent("models.json")
+        let opencodeURL = opencodeDir.appendingPathComponent("opencode.json")
+
+        try """
+        {
+          "providers": {
+            "local-llama": { "baseUrl": "http://127.0.0.1:8645/v1" },
+            "lan-vllm": { "baseUrl": "http://192.168.1.40:8090/v1" }
+          }
+        }
+        """.write(to: modelsURL, atomically: true, encoding: .utf8)
+
+        try """
+        {
+          "provider": {
+            "anthropic": { "options": { "baseURL": "https://api.anthropic.com/v1" } }
+          }
+        }
+        """.write(to: opencodeURL, atomically: true, encoding: .utf8)
+
+        let fs = LocalFileSystemReader(allowedRoots: [tempDir.path])
+        let discoveryA = ConfigDiscovery(fileSystem: fs, homeDirectory: tempDir.path)
+        let discoveryB = ConfigDiscovery(fileSystem: fs, homeDirectory: tempDir.path)
+
+        let first = discoveryA.discover(additionalAllowedHosts: ["192.168.1.40"])
+        let second = discoveryB.discover(additionalAllowedHosts: ["192.168.1.40"])
+
+        XCTAssertEqual(first, second)
+        XCTAssertEqual(first.localOpenAIBaseURLs.map(\.absoluteString), ["http://127.0.0.1:8645/v1"])
+        XCTAssertEqual(first.remoteOpenAIBaseURLs.map(\.absoluteString), ["http://192.168.1.40:8090/v1"])
+        XCTAssertEqual(first.cloudBaseURLs.map(\.absoluteString), ["https://api.anthropic.com/v1"])
+
+        // Updating models.json with a new entry invalidates cache via mtime/size change
+        try """
+        {
+          "providers": {
+            "local-llama": { "baseUrl": "http://127.0.0.1:8645/v1" },
+            "local-extra": { "baseUrl": "http://127.0.0.1:8646/v1" },
+            "lan-vllm": { "baseUrl": "http://192.168.1.40:8090/v1" }
+          }
+        }
+        """.write(to: modelsURL, atomically: true, encoding: .utf8)
+
+        let updated = discoveryA.discover(additionalAllowedHosts: ["192.168.1.40"])
+        XCTAssertEqual(
+            updated.localOpenAIBaseURLs.map(\.absoluteString),
+            ["http://127.0.0.1:8646/v1", "http://127.0.0.1:8645/v1"]
+        )
+    }
 }

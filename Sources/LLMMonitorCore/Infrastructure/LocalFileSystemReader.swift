@@ -17,7 +17,35 @@ public enum FileSystemReaderError: Error, Sendable, Equatable, LocalizedError {
     }
 }
 
+public struct FileMetadataEntry: Sendable, Equatable {
+    public let path: String
+    public let modificationDate: Date?
+    public let fileSize: UInt64?
+
+    public init(path: String, modificationDate: Date?, fileSize: UInt64?) {
+        self.path = path
+        self.modificationDate = modificationDate
+        self.fileSize = fileSize
+    }
+}
+
 public struct LocalFileSystemReader: FileSystemReading {
+    private static let basicResourceKeys: [URLResourceKey] = [
+        .isDirectoryKey,
+        .isRegularFileKey,
+        .isSymbolicLinkKey
+    ]
+    private static let basicResourceKeySet: Set<URLResourceKey> = Set(basicResourceKeys)
+
+    private static let metadataResourceKeys: [URLResourceKey] = [
+        .isDirectoryKey,
+        .isRegularFileKey,
+        .isSymbolicLinkKey,
+        .contentModificationDateKey,
+        .fileSizeKey
+    ]
+    private static let metadataResourceKeySet: Set<URLResourceKey> = Set(metadataResourceKeys)
+
     private let allowedRoots: [String]?
 
     public init(allowedRoots: [String]? = nil) {
@@ -83,6 +111,52 @@ public struct LocalFileSystemReader: FileSystemReading {
             results: &results
         )
         results.sort()
+        return results
+    }
+
+    public func listFilesWithMetadata(
+        inDirectory directory: String,
+        matchingExtension ext: String?,
+        maxDepth: Int,
+        modifiedSince cutoff: Date? = nil
+    ) -> [FileMetadataEntry] {
+        let resolvedDir = expand(directory)
+        guard !AllowlistPolicy.isForbiddenPath(resolvedDir),
+              maxDepth >= 1 else {
+            return []
+        }
+
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: resolvedDir, isDirectory: &isDir),
+              isDir.boolValue else {
+            return []
+        }
+
+        let normalizedExt: String? = ext.map { raw in
+            let lowered = raw.lowercased()
+            return lowered.hasPrefix(".") ? String(lowered.dropFirst()) : lowered
+        }
+        let extSuffix: String? = normalizedExt.map { ".\($0)" }
+
+        let rootAlreadyPermitted: Bool
+        if let allowedRoots {
+            rootAlreadyPermitted = AllowlistPolicy.isAllowedFilePath(resolvedDir, allowedRoots: allowedRoots)
+        } else {
+            rootAlreadyPermitted = true
+        }
+
+        var results: [FileMetadataEntry] = []
+        let dirURL = URL(fileURLWithPath: resolvedDir, isDirectory: true)
+        collectFilesWithMetadata(
+            in: dirURL,
+            currentDepth: 1,
+            maxDepth: maxDepth,
+            extSuffix: extSuffix,
+            modifiedSince: cutoff,
+            rootAlreadyPermitted: rootAlreadyPermitted,
+            results: &results
+        )
+        results.sort { $0.path < $1.path }
         return results
     }
 
@@ -165,10 +239,9 @@ public struct LocalFileSystemReader: FileSystemReading {
         results: inout [String]
     ) {
         guard currentDepth <= maxDepth else { return }
-        let keys: [URLResourceKey] = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]
         guard let entries = try? FileManager.default.contentsOfDirectory(
             at: dirURL,
-            includingPropertiesForKeys: keys,
+            includingPropertiesForKeys: Self.basicResourceKeys,
             options: []
         ) else {
             return
@@ -180,7 +253,7 @@ public struct LocalFileSystemReader: FileSystemReading {
                 continue
             }
 
-            let values = try? entryURL.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey])
+            let values = try? entryURL.resourceValues(forKeys: Self.basicResourceKeySet)
             if values?.isSymbolicLink == true {
                 continue
             }
@@ -205,6 +278,71 @@ public struct LocalFileSystemReader: FileSystemReading {
                     guard isPermitted(entryPath) else { continue }
                 }
                 results.append(entryPath)
+            }
+        }
+    }
+
+    private func collectFilesWithMetadata(
+        in dirURL: URL,
+        currentDepth: Int,
+        maxDepth: Int,
+        extSuffix: String?,
+        modifiedSince cutoff: Date?,
+        rootAlreadyPermitted: Bool,
+        results: inout [FileMetadataEntry]
+    ) {
+        guard currentDepth <= maxDepth else { return }
+        guard let entries = try? FileManager.default.contentsOfDirectory(
+            at: dirURL,
+            includingPropertiesForKeys: Self.metadataResourceKeys,
+            options: []
+        ) else {
+            return
+        }
+
+        for entryURL in entries {
+            let entryName = entryURL.lastPathComponent
+            guard !AllowlistPolicy.isForbiddenComponentName(entryName) else {
+                continue
+            }
+
+            let values = try? entryURL.resourceValues(forKeys: Self.metadataResourceKeySet)
+            if values?.isSymbolicLink == true {
+                continue
+            }
+
+            if values?.isDirectory == true {
+                if currentDepth < maxDepth {
+                    collectFilesWithMetadata(
+                        in: entryURL,
+                        currentDepth: currentDepth + 1,
+                        maxDepth: maxDepth,
+                        extSuffix: extSuffix,
+                        modifiedSince: cutoff,
+                        rootAlreadyPermitted: rootAlreadyPermitted,
+                        results: &results
+                    )
+                }
+            } else if values?.isRegularFile == true {
+                if let extSuffix {
+                    guard entryName.lowercased().hasSuffix(extSuffix) else { continue }
+                }
+                let mtime = values?.contentModificationDate
+                if let cutoff, let mtime, mtime < cutoff {
+                    continue
+                }
+                let entryPath = entryURL.path
+                if !rootAlreadyPermitted {
+                    guard isPermitted(entryPath) else { continue }
+                }
+                let size: UInt64? = values?.fileSize.flatMap { $0 >= 0 ? UInt64($0) : nil }
+                results.append(
+                    FileMetadataEntry(
+                        path: entryPath,
+                        modificationDate: mtime,
+                        fileSize: size
+                    )
+                )
             }
         }
     }

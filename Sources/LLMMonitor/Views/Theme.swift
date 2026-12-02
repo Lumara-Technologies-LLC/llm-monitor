@@ -1095,41 +1095,47 @@ struct GPUSparklineView: View {
     var height: CGFloat = 34
 
     var body: some View {
-        GeometryReader { proxy in
-            let points = normalizedPoints(in: proxy.size)
-            ZStack {
-                if points.count >= 2 {
-                    Path { path in
-                        path.move(to: CGPoint(x: points.first!.x, y: proxy.size.height))
-                        for point in points {
-                            path.addLine(to: point)
-                        }
-                        path.addLine(to: CGPoint(x: points.last!.x, y: proxy.size.height))
-                        path.closeSubpath()
-                    }
-                    .fill(
-                        LinearGradient(
-                            colors: [tint.opacity(0.30), tint.opacity(0.02)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-
-                    Path { path in
-                        path.move(to: points[0])
-                        for point in points.dropFirst() {
-                            path.addLine(to: point)
-                        }
-                    }
-                    .stroke(tint, style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round))
-                } else {
-                    Path { path in
-                        let y = proxy.size.height * 0.5
-                        path.move(to: CGPoint(x: 0, y: y))
-                        path.addLine(to: CGPoint(x: proxy.size.width, y: y))
-                    }
-                    .stroke(Color.secondary.opacity(0.22), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+        Canvas { context, size in
+            let points = normalizedPoints(in: size)
+            if points.count >= 2 {
+                var fillPath = Path()
+                fillPath.move(to: CGPoint(x: points[0].x, y: size.height))
+                for point in points {
+                    fillPath.addLine(to: point)
                 }
+                fillPath.addLine(to: CGPoint(x: points[points.count - 1].x, y: size.height))
+                fillPath.closeSubpath()
+
+                let gradient = Gradient(colors: [tint.opacity(0.30), tint.opacity(0.02)])
+                context.fill(
+                    fillPath,
+                    with: .linearGradient(
+                        gradient,
+                        startPoint: CGPoint(x: 0, y: 0),
+                        endPoint: CGPoint(x: 0, y: size.height)
+                    )
+                )
+
+                var strokePath = Path()
+                strokePath.move(to: points[0])
+                for point in points.dropFirst() {
+                    strokePath.addLine(to: point)
+                }
+                context.stroke(
+                    strokePath,
+                    with: .color(tint),
+                    style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round)
+                )
+            } else {
+                var baselinePath = Path()
+                let y = size.height * 0.5
+                baselinePath.move(to: CGPoint(x: 0, y: y))
+                baselinePath.addLine(to: CGPoint(x: size.width, y: y))
+                context.stroke(
+                    baselinePath,
+                    with: .color(Color.secondary.opacity(0.22)),
+                    style: StrokeStyle(lineWidth: 1, dash: [3, 3])
+                )
             }
         }
         .frame(height: height)

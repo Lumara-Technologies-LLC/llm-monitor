@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 public actor CloudUsageCollector: TelemetryCollector {
@@ -51,6 +52,9 @@ public actor CloudUsageCollector: TelemetryCollector {
     private static let localCloudMinIntervalSeconds: TimeInterval = 30.0
     private static let reachabilityMinIntervalSeconds: TimeInterval = 120.0
     private static let sourceCacheTTLSeconds: TimeInterval = 60.0
+    private static let codexTokenCountBytes: [UInt8] = Array("token_count".utf8)
+    private static let codexTurnContextBytes: [UInt8] = Array("turn_context".utf8)
+    private static let codexSessionMetaBytes: [UInt8] = Array("session_meta".utf8)
 
     private struct FileSignature: Equatable, Sendable {
         var mtime: Date?
@@ -83,6 +87,13 @@ public actor CloudUsageCollector: TelemetryCollector {
         var status: SourceStatus
     }
 
+    private struct CachedDSWorkersResult {
+        var signatures: [String: FileSignature]
+        var cachedAt: Date
+        var models: [CloudModelUsageSummary]
+        var status: SourceStatus
+    }
+
     private struct CachedCodexResult {
         var signatures: [String: FileSignature]
         var cachedAt: Date
@@ -109,6 +120,7 @@ public actor CloudUsageCollector: TelemetryCollector {
     private let fileSystem: any FileSystemReading
     private let homeDirectory: String
     private let claudeSessionParser: ClaudeSessionParser
+    private let decoder = JSONDecoder()
     private let fractionalFormatter: ISO8601DateFormatter
     private let standardFormatter: ISO8601DateFormatter
 
@@ -118,6 +130,7 @@ public actor CloudUsageCollector: TelemetryCollector {
     private var cachedBridge: CachedBridgeResult?
     private var cachedHermes: CachedModelsResult?
     private var cachedOpenCode: CachedModelsResult?
+    private var cachedDSWorkers: CachedDSWorkersResult?
     private var cachedCodex: CachedCodexResult?
 
     public init(
@@ -356,8 +369,13 @@ public actor CloudUsageCollector: TelemetryCollector {
         // usage_history — never select email, account_id, or auth_*
         let quotaSQL = """
             SELECT provider, limit_id, label, window_label, used_fraction, status, resets_at, recorded_at
-            FROM usage_history
-            ORDER BY recorded_at DESC, id DESC
+            FROM (
+                SELECT provider, limit_id, label, window_label, used_fraction, status, resets_at, recorded_at,
+                       ROW_NUMBER() OVER (PARTITION BY provider, limit_id ORDER BY recorded_at DESC, id DESC) AS rn
+                FROM usage_history
+            )
+            WHERE rn = 1
+            ORDER BY recorded_at DESC
             """
         do {
             let rows = try sqlite.queryRows(databasePath: dbPath, sql: quotaSQL)
@@ -558,7 +576,7 @@ public actor CloudUsageCollector: TelemetryCollector {
         if hasUsage {
             do {
                 let data = try fileSystem.readData(atPath: usagePath, maxBytes: 1_048_576)
-                let decoded = try JSONDecoder().decode(RawBridgeUsageFile.self, from: data)
+                let decoded = try decoder.decode(RawBridgeUsageFile.self, from: data)
                 if let windows = decoded.windows {
                     for key in windows.keys.sorted() {
                         guard let entry = windows[key] else { continue }
@@ -612,7 +630,6 @@ public actor CloudUsageCollector: TelemetryCollector {
                 }
 
                 var byModel: [String: Accumulator] = [:]
-                let decoder = JSONDecoder()
 
                 enumerateJSONLLines(in: data) { slice in
                     guard let row = try? decoder.decode(RawBridgeLedgerLine.self, from: slice),
@@ -760,16 +777,19 @@ public actor CloudUsageCollector: TelemetryCollector {
             return (cached.models, cached.status)
         }
 
+        let cutoff7d = now.addingTimeInterval(-Self.sevenDaysSeconds)
+        let cutoff24h = now.addingTimeInterval(-Self.twentyFourHoursSeconds)
+        let cutoff7dSec = Int64(cutoff7d.timeIntervalSince1970)
+
         let sql = """
             SELECT model, billing_provider, api_call_count, input_tokens, output_tokens,
                    cache_read_tokens, cache_write_tokens, reasoning_tokens,
                    estimated_cost_usd, actual_cost_usd, last_seen
             FROM session_model_usage
+            WHERE last_seen >= \(cutoff7dSec)
             """
         do {
             let rows = try sqlite.queryRows(databasePath: dbPath, sql: sql)
-            let cutoff7d = now.addingTimeInterval(-Self.sevenDaysSeconds)
-            let cutoff24h = now.addingTimeInterval(-Self.twentyFourHoursSeconds)
 
             struct Key: Hashable {
                 var provider: String
@@ -956,7 +976,6 @@ public actor CloudUsageCollector: TelemetryCollector {
         do {
             let rows = try sqlite.queryRows(databasePath: dbPath, sql: messageSQL)
             if !rows.isEmpty {
-                let decoder = JSONDecoder()
                 for row in rows {
                     guard let updatedAt = normalizeEpochTimestamp(row["time_updated"]?.doubleValue),
                           updatedAt >= cutoff7d,
@@ -1138,6 +1157,7 @@ public actor CloudUsageCollector: TelemetryCollector {
         let dirPath = homePath(".local/state/ds-worker")
         guard AllowlistPolicy.isAllowedFilePath(dirPath, allowedRoots: allowedRoots),
               fileSystem.fileExists(atPath: dirPath) else {
+            cachedDSWorkers = nil
             return ([], SourceStatus(
                 id: "cloud-ds-worker",
                 name: "DeepSeek Workers",
@@ -1147,35 +1167,68 @@ public actor CloudUsageCollector: TelemetryCollector {
             ))
         }
 
-        let files = fileSystem.listFiles(inDirectory: dirPath, matchingExtension: "json", maxDepth: 1)
-        guard !files.isEmpty else {
-            return ([], SourceStatus(
-                id: "cloud-ds-worker",
-                name: "DeepSeek Workers",
-                scope: .cloud,
-                health: .unconfigured,
-                message: "No ds-worker runs"
-            ))
-        }
-
         let cutoff7d = now.addingTimeInterval(-Self.sevenDaysSeconds)
         let cutoff24h = now.addingTimeInterval(-Self.twentyFourHoursSeconds)
 
         struct Candidate {
             var path: String
             var mtime: Date
+            var size: UInt64?
         }
 
+        let isLocalFS = fileSystem is LocalFileSystemReader
         var candidates: [Candidate] = []
-        for path in files {
-            guard AllowlistPolicy.isAllowedFilePath(path, allowedRoots: allowedRoots) else {
-                continue
+
+        if let localFS = fileSystem as? LocalFileSystemReader {
+            let entries = localFS.listFilesWithMetadata(
+                inDirectory: dirPath,
+                matchingExtension: "json",
+                maxDepth: 1,
+                modifiedSince: cutoff7d
+            )
+            guard !entries.isEmpty else {
+                cachedDSWorkers = nil
+                return ([], SourceStatus(
+                    id: "cloud-ds-worker",
+                    name: "DeepSeek Workers",
+                    scope: .cloud,
+                    health: .unconfigured,
+                    message: "No ds-worker runs"
+                ))
             }
-            let mtime = fileSystem.modificationDate(atPath: path) ?? now
-            guard mtime >= cutoff7d else {
-                continue
+            candidates.reserveCapacity(min(entries.count, Self.maxDSWorkerFiles))
+            for entry in entries {
+                guard AllowlistPolicy.isAllowedFilePath(entry.path, allowedRoots: allowedRoots) else {
+                    continue
+                }
+                let mtime = entry.modificationDate ?? now
+                guard mtime >= cutoff7d else {
+                    continue
+                }
+                candidates.append(Candidate(path: entry.path, mtime: mtime, size: entry.fileSize))
             }
-            candidates.append(Candidate(path: path, mtime: mtime))
+        } else {
+            let files = fileSystem.listFiles(inDirectory: dirPath, matchingExtension: "json", maxDepth: 1)
+            guard !files.isEmpty else {
+                cachedDSWorkers = nil
+                return ([], SourceStatus(
+                    id: "cloud-ds-worker",
+                    name: "DeepSeek Workers",
+                    scope: .cloud,
+                    health: .unconfigured,
+                    message: "No ds-worker runs"
+                ))
+            }
+            for path in files {
+                guard AllowlistPolicy.isAllowedFilePath(path, allowedRoots: allowedRoots) else {
+                    continue
+                }
+                let mtime = fileSystem.modificationDate(atPath: path) ?? now
+                guard mtime >= cutoff7d else {
+                    continue
+                }
+                candidates.append(Candidate(path: path, mtime: mtime, size: nil))
+            }
         }
 
         candidates.sort { lhs, rhs in
@@ -1186,6 +1239,24 @@ public actor CloudUsageCollector: TelemetryCollector {
         }
         if candidates.count > Self.maxDSWorkerFiles {
             candidates = Array(candidates.prefix(Self.maxDSWorkerFiles))
+        }
+
+        var currentSignatures: [String: FileSignature] = [:]
+        if isLocalFS {
+            currentSignatures.reserveCapacity(candidates.count)
+            for candidate in candidates {
+                currentSignatures[candidate.path] = FileSignature(
+                    mtime: candidate.mtime,
+                    size: candidate.size,
+                    walMtime: nil,
+                    walSize: nil
+                )
+            }
+            if let cached = cachedDSWorkers,
+               cached.signatures == currentSignatures,
+               isCacheFresh(cached.cachedAt, now: now) {
+                return (cached.models, cached.status)
+            }
         }
 
         struct Key: Hashable {
@@ -1203,7 +1274,6 @@ public actor CloudUsageCollector: TelemetryCollector {
         }
 
         var grouped: [Key: Accumulator] = [:]
-        let decoder = JSONDecoder()
 
         for candidate in candidates {
             guard let data = try? fileSystem.readData(atPath: candidate.path, maxBytes: 2 * 1024 * 1024),
@@ -1274,14 +1344,23 @@ public actor CloudUsageCollector: TelemetryCollector {
             )
         }
 
-        return (models, SourceStatus(
+        let status = SourceStatus(
             id: "cloud-ds-worker",
             name: "DeepSeek Workers",
             scope: .cloud,
             health: .online,
             lastSuccessAt: now,
             message: "\(candidates.count) recent runs"
-        ))
+        )
+        if isLocalFS {
+            cachedDSWorkers = CachedDSWorkersResult(
+                signatures: currentSignatures,
+                cachedAt: now,
+                models: models,
+                status: status
+            )
+        }
+        return (models, status)
     }
 
     // MARK: - 7. Codex Sessions (~/.codex/sessions)
@@ -1356,6 +1435,7 @@ public actor CloudUsageCollector: TelemetryCollector {
         let sessionsDir = homePath(".codex/sessions")
         guard AllowlistPolicy.isAllowedFilePath(sessionsDir, allowedRoots: allowedRoots),
               fileSystem.fileExists(atPath: sessionsDir) else {
+            cachedCodex = nil
             return ([], [], SourceStatus(
                 id: "cloud-codex-sessions",
                 name: "Codex Sessions",
@@ -1365,29 +1445,58 @@ public actor CloudUsageCollector: TelemetryCollector {
             ))
         }
 
-        let files = fileSystem.listFiles(inDirectory: sessionsDir, matchingExtension: "jsonl", maxDepth: 6)
-        guard !files.isEmpty else {
-            return ([], [], SourceStatus(
-                id: "cloud-codex-sessions",
-                name: "Codex Sessions",
-                scope: .cloud,
-                health: .unconfigured,
-                message: "No Codex session logs"
-            ))
-        }
-
         struct Candidate {
             var path: String
             var mtime: Date
+            var size: UInt64?
         }
 
+        let isLocalFS = fileSystem is LocalFileSystemReader
         var candidates: [Candidate] = []
-        for path in files {
-            guard AllowlistPolicy.isAllowedFilePath(path, allowedRoots: allowedRoots) else {
-                continue
+
+        if let localFS = fileSystem as? LocalFileSystemReader {
+            let entries = localFS.listFilesWithMetadata(
+                inDirectory: sessionsDir,
+                matchingExtension: "jsonl",
+                maxDepth: 6
+            )
+            guard !entries.isEmpty else {
+                cachedCodex = nil
+                return ([], [], SourceStatus(
+                    id: "cloud-codex-sessions",
+                    name: "Codex Sessions",
+                    scope: .cloud,
+                    health: .unconfigured,
+                    message: "No Codex session logs"
+                ))
             }
-            let mtime = fileSystem.modificationDate(atPath: path) ?? now
-            candidates.append(Candidate(path: path, mtime: mtime))
+            candidates.reserveCapacity(entries.count)
+            for entry in entries {
+                guard AllowlistPolicy.isAllowedFilePath(entry.path, allowedRoots: allowedRoots) else {
+                    continue
+                }
+                let mtime = entry.modificationDate ?? now
+                candidates.append(Candidate(path: entry.path, mtime: mtime, size: entry.fileSize))
+            }
+        } else {
+            let files = fileSystem.listFiles(inDirectory: sessionsDir, matchingExtension: "jsonl", maxDepth: 6)
+            guard !files.isEmpty else {
+                cachedCodex = nil
+                return ([], [], SourceStatus(
+                    id: "cloud-codex-sessions",
+                    name: "Codex Sessions",
+                    scope: .cloud,
+                    health: .unconfigured,
+                    message: "No Codex session logs"
+                ))
+            }
+            for path in files {
+                guard AllowlistPolicy.isAllowedFilePath(path, allowedRoots: allowedRoots) else {
+                    continue
+                }
+                let mtime = fileSystem.modificationDate(atPath: path) ?? now
+                candidates.append(Candidate(path: path, mtime: mtime, size: nil))
+            }
         }
 
         candidates.sort { lhs, rhs in
@@ -1400,14 +1509,13 @@ public actor CloudUsageCollector: TelemetryCollector {
             candidates = Array(candidates.prefix(Self.maxCodexSessionFiles))
         }
 
-        let isLocalFS = fileSystem is LocalFileSystemReader
         var currentSignatures: [String: FileSignature] = [:]
         if isLocalFS {
             currentSignatures.reserveCapacity(candidates.count)
             for candidate in candidates {
                 currentSignatures[candidate.path] = FileSignature(
                     mtime: candidate.mtime,
-                    size: fileSystem.fileSize(atPath: candidate.path),
+                    size: candidate.size,
                     walMtime: nil,
                     walSize: nil
                 )
@@ -1424,8 +1532,6 @@ public actor CloudUsageCollector: TelemetryCollector {
 
         let fractionalFormatter = self.fractionalFormatter
         let standardFormatter = self.standardFormatter
-
-        let decoder = JSONDecoder()
 
         struct ModelAccumulator {
             var requests24h = 0
@@ -1445,7 +1551,7 @@ public actor CloudUsageCollector: TelemetryCollector {
                 continue
             }
 
-            let totalSize = fileSystem.fileSize(atPath: candidate.path) ?? UInt64(rawTail.count)
+            let totalSize = candidate.size ?? fileSystem.fileSize(atPath: candidate.path) ?? UInt64(rawTail.count)
             let dataToParse: Data
             if totalSize > UInt64(Self.maxCodexTailBytes),
                let firstNewline = rawTail.firstIndex(of: 0x0A) {
@@ -1457,8 +1563,13 @@ public actor CloudUsageCollector: TelemetryCollector {
             var currentFileModel: String?
             var prevTotal: (input: Int64, output: Int64, cached: Int64)?
 
-            enumerateJSONLLines(in: dataToParse) { slice in
-                guard let row = try? decoder.decode(RawCodexLine.self, from: slice),
+            enumerateJSONLSlices(in: dataToParse) { slice in
+                guard Self.sliceContainsASCIIBytes(slice, needle: Self.codexTokenCountBytes)
+                    || Self.sliceContainsASCIIBytes(slice, needle: Self.codexTurnContextBytes)
+                    || Self.sliceContainsASCIIBytes(slice, needle: Self.codexSessionMetaBytes) else {
+                    return
+                }
+                guard let row = try? decoder.decode(RawCodexLine.self, from: Data(slice)),
                       let payload = row.payload else {
                     return
                 }
@@ -2135,6 +2246,12 @@ public actor CloudUsageCollector: TelemetryCollector {
     }
 
     private func enumerateJSONLLines(in data: Data, _ body: (Data) -> Void) {
+        enumerateJSONLSlices(in: data) { slice in
+            body(Data(slice))
+        }
+    }
+
+    private func enumerateJSONLSlices(in data: Data, _ body: (Data.SubSequence) -> Void) {
         var lineStart = data.startIndex
         while lineStart < data.endIndex {
             let lineEnd = data[lineStart...].firstIndex(of: 0x0A) ?? data.endIndex
@@ -2144,7 +2261,26 @@ public actor CloudUsageCollector: TelemetryCollector {
             }
             lineStart = (lineEnd < data.endIndex) ? data.index(after: lineEnd) : data.endIndex
             guard !slice.isEmpty else { continue }
-            body(Data(slice))
+            body(slice)
+        }
+    }
+
+    @inline(__always)
+    private static func sliceContainsASCIIBytes(_ slice: Data.SubSequence, needle: [UInt8]) -> Bool {
+        let needleCount = needle.count
+        guard needleCount > 0 else { return true }
+        guard slice.count >= needleCount else { return false }
+
+        return slice.withUnsafeBytes { rawBuffer -> Bool in
+            guard let base = rawBuffer.baseAddress else {
+                return false
+            }
+            return needle.withUnsafeBytes { needleBuffer -> Bool in
+                guard let needleBase = needleBuffer.baseAddress else {
+                    return false
+                }
+                return Darwin.memmem(base, rawBuffer.count, needleBase, needleCount) != nil
+            }
         }
     }
 

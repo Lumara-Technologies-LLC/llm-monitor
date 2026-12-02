@@ -41,6 +41,8 @@ public actor RemoteFleetCollector: TelemetryCollector {
     private var cachedOverview: CachedOverview?
     private var cachedUsage: CachedUsage?
     private var cachedRouting: CachedRouting?
+    private var cachedDirectNodes: [String: RemoteServerNodeStatus] = [:]
+    private var cachedDirectSources: [String: SourceStatus] = [:]
     private var lastDashboardSuccessAt: Date?
 
     public init(
@@ -55,13 +57,14 @@ public actor RemoteFleetCollector: TelemetryCollector {
     }
 
     public func collect(config: AppConfig, now: Date) async -> (RemoteTelemetry, [SourceStatus]) {
-        await collect(config: config, now: now, forceNodesRefresh: false)
+        await collect(config: config, now: now, forceNodesRefresh: false, menuBarOnly: false)
     }
 
     public func collect(
         config: AppConfig,
         now: Date,
-        forceNodesRefresh: Bool
+        forceNodesRefresh: Bool,
+        menuBarOnly: Bool = false
     ) async -> (RemoteTelemetry, [SourceStatus]) {
         guard config.enableRemoteFleet else {
             let status = SourceStatus(
@@ -75,7 +78,13 @@ public actor RemoteFleetCollector: TelemetryCollector {
         }
 
         pollCount += 1
-        let shouldPollNodes = (pollCount == 1) || forceNodesRefresh || (pollCount % 3 == 0)
+        let lightweightPoll = menuBarOnly && !forceNodesRefresh
+        let shouldPollNodes: Bool
+        if lightweightPoll {
+            shouldPollNodes = cachedHosts.isEmpty
+        } else {
+            shouldPollNodes = (pollCount == 1) || forceNodesRefresh || (pollCount % 3 == 0)
+        }
 
         let baseTimeout = config.requestTimeoutSeconds
         let overviewTimeout = min(max(baseTimeout * 4.0, 12.0), 20.0)
@@ -93,6 +102,7 @@ public actor RemoteFleetCollector: TelemetryCollector {
         async let fleetResult = pollFleetDashboard(
             baseURLString: config.fleetDashboardURL,
             shouldPollNodes: shouldPollNodes,
+            skipDetailedEndpoints: lightweightPoll,
             overviewTimeout: overviewTimeout,
             usageTimeout: usageTimeout,
             routingTimeout: routingTimeout,
@@ -103,7 +113,8 @@ public actor RemoteFleetCollector: TelemetryCollector {
             config: config,
             discoveredRemoteURLs: discovered.remoteOpenAIBaseURLs,
             timeout: directTimeout,
-            now: now
+            now: now,
+            menuBarOnly: lightweightPoll
         )
 
         let fleet = await fleetResult
@@ -219,6 +230,7 @@ public actor RemoteFleetCollector: TelemetryCollector {
     private func pollFleetDashboard(
         baseURLString: String,
         shouldPollNodes: Bool,
+        skipDetailedEndpoints: Bool,
         overviewTimeout: TimeInterval,
         usageTimeout: TimeInterval,
         routingTimeout: TimeInterval,
@@ -255,8 +267,12 @@ public actor RemoteFleetCollector: TelemetryCollector {
         }
 
         async let overviewOutcome = fetchResponse(url: overviewURL, timeout: overviewTimeout)
-        async let usageOutcome = fetchResponse(url: usageURL, timeout: usageTimeout)
-        async let routingOutcome = fetchResponse(url: routingURL, timeout: routingTimeout)
+        async let usageOutcome: Result<HTTPResponseData, Error>? = skipDetailedEndpoints
+            ? nil
+            : fetchResponse(url: usageURL, timeout: usageTimeout)
+        async let routingOutcome: Result<HTTPResponseData, Error>? = skipDetailedEndpoints
+            ? nil
+            : fetchResponse(url: routingURL, timeout: routingTimeout)
         async let nodesOutcome: Result<HTTPResponseData, Error>? = shouldPollNodes
             ? fetchResponse(url: nodesURL, timeout: nodesTimeout)
             : nil
@@ -356,47 +372,68 @@ public actor RemoteFleetCollector: TelemetryCollector {
             }
         }
 
-        // Parse /api/usage?window=24h
-        switch usageRes {
-        case .success(let response):
-            latencies.append(response.latencyMs)
-            if response.statusCode == 200,
-               let json = try? JSONSerialization.jsonObject(with: response.data) as? [String: Any] {
-                anySubSuccess = true
-                let summary = json["summary"] as? [String: Any]
-                let summaryRequests = summary.flatMap { Self.intValue($0["total_requests"]) } ?? 0
-                let summaryInput = summary.flatMap { Self.int64Value($0["prompt_tokens"]) } ?? 0
-                let summaryOutput = summary.flatMap { Self.int64Value($0["completion_tokens"]) } ?? 0
-                let summarySuccessRate = summary.flatMap { Self.doubleValue($0["success_rate_pct"]) }
+        // Parse /api/usage?window=24h (or reuse cached usage in lightweight menuBarOnly mode)
+        if let usageRes {
+            switch usageRes {
+            case .success(let response):
+                latencies.append(response.latencyMs)
+                if response.statusCode == 200,
+                   let json = try? JSONSerialization.jsonObject(with: response.data) as? [String: Any] {
+                    anySubSuccess = true
+                    let summary = json["summary"] as? [String: Any]
+                    let summaryRequests = summary.flatMap { Self.intValue($0["total_requests"]) } ?? 0
+                    let summaryInput = summary.flatMap { Self.int64Value($0["prompt_tokens"]) } ?? 0
+                    let summaryOutput = summary.flatMap { Self.int64Value($0["completion_tokens"]) } ?? 0
+                    let summarySuccessRate = summary.flatMap { Self.doubleValue($0["success_rate_pct"]) }
 
-                if result.requests24h == 0 {
-                    result.requests24h = summaryRequests
-                }
-                if result.inputTokens24h == 0 {
-                    result.inputTokens24h = summaryInput
-                }
-                if result.outputTokens24h == 0 {
-                    result.outputTokens24h = summaryOutput
-                }
-                if result.successRatePct == nil {
-                    result.successRatePct = summarySuccessRate
-                }
-                result.usageByModel24h = Self.parseUsageByModel(json["by_model"])
-                result.sidecarUsage24h = Self.parseSidecarUsage(json["sidecar_usage"])
+                    if result.requests24h == 0 {
+                        result.requests24h = summaryRequests
+                    }
+                    if result.inputTokens24h == 0 {
+                        result.inputTokens24h = summaryInput
+                    }
+                    if result.outputTokens24h == 0 {
+                        result.outputTokens24h = summaryOutput
+                    }
+                    if result.successRatePct == nil {
+                        result.successRatePct = summarySuccessRate
+                    }
+                    result.usageByModel24h = Self.parseUsageByModel(json["by_model"])
+                    result.sidecarUsage24h = Self.parseSidecarUsage(json["sidecar_usage"])
 
-                cachedUsage = CachedUsage(
-                    requests24h: summaryRequests,
-                    inputTokens24h: summaryInput,
-                    outputTokens24h: summaryOutput,
-                    successRatePct: summarySuccessRate,
-                    usageByModel24h: result.usageByModel24h,
-                    sidecarUsage24h: result.sidecarUsage24h
-                )
-            } else {
-                let msg = response.statusCode == 200
-                    ? "Malformed /api/usage JSON"
-                    : "/api/usage HTTP \(response.statusCode)"
-                subFailures.append(msg)
+                    cachedUsage = CachedUsage(
+                        requests24h: summaryRequests,
+                        inputTokens24h: summaryInput,
+                        outputTokens24h: summaryOutput,
+                        successRatePct: summarySuccessRate,
+                        usageByModel24h: result.usageByModel24h,
+                        sidecarUsage24h: result.sidecarUsage24h
+                    )
+                } else {
+                    let msg = response.statusCode == 200
+                        ? "Malformed /api/usage JSON"
+                        : "/api/usage HTTP \(response.statusCode)"
+                    subFailures.append(msg)
+                    if let cached = cachedUsage {
+                        usedCachedFallback = true
+                        if result.requests24h == 0 {
+                            result.requests24h = cached.requests24h
+                        }
+                        if result.inputTokens24h == 0 {
+                            result.inputTokens24h = cached.inputTokens24h
+                        }
+                        if result.outputTokens24h == 0 {
+                            result.outputTokens24h = cached.outputTokens24h
+                        }
+                        if result.successRatePct == nil {
+                            result.successRatePct = cached.successRatePct
+                        }
+                        result.usageByModel24h = cached.usageByModel24h
+                        result.sidecarUsage24h = cached.sidecarUsage24h
+                    }
+                }
+            case .failure(let error):
+                subFailures.append("usage: \(Self.conciseError(error))")
                 if let cached = cachedUsage {
                     usedCachedFallback = true
                     if result.requests24h == 0 {
@@ -415,52 +452,52 @@ public actor RemoteFleetCollector: TelemetryCollector {
                     result.sidecarUsage24h = cached.sidecarUsage24h
                 }
             }
-        case .failure(let error):
-            subFailures.append("usage: \(Self.conciseError(error))")
-            if let cached = cachedUsage {
-                usedCachedFallback = true
-                if result.requests24h == 0 {
-                    result.requests24h = cached.requests24h
-                }
-                if result.inputTokens24h == 0 {
-                    result.inputTokens24h = cached.inputTokens24h
-                }
-                if result.outputTokens24h == 0 {
-                    result.outputTokens24h = cached.outputTokens24h
-                }
-                if result.successRatePct == nil {
-                    result.successRatePct = cached.successRatePct
-                }
-                result.usageByModel24h = cached.usageByModel24h
-                result.sidecarUsage24h = cached.sidecarUsage24h
+        } else if let cached = cachedUsage {
+            if result.requests24h == 0 {
+                result.requests24h = cached.requests24h
             }
+            if result.inputTokens24h == 0 {
+                result.inputTokens24h = cached.inputTokens24h
+            }
+            if result.outputTokens24h == 0 {
+                result.outputTokens24h = cached.outputTokens24h
+            }
+            if result.successRatePct == nil {
+                result.successRatePct = cached.successRatePct
+            }
+            result.usageByModel24h = cached.usageByModel24h
+            result.sidecarUsage24h = cached.sidecarUsage24h
         }
 
-        // Parse /api/routing
-        switch routingRes {
-        case .success(let response):
-            latencies.append(response.latencyMs)
-            if response.statusCode == 200,
-               let json = try? JSONSerialization.jsonObject(with: response.data) as? [String: Any] {
-                anySubSuccess = true
-                result.lanes = Self.parseRoutingLanes(json["lanes"])
-                cachedRouting = CachedRouting(lanes: result.lanes)
-            } else {
-                let msg = response.statusCode == 200
-                    ? "Malformed /api/routing JSON"
-                    : "/api/routing HTTP \(response.statusCode)"
-                subFailures.append(msg)
+        // Parse /api/routing (or reuse cached routing in lightweight menuBarOnly mode)
+        if let routingRes {
+            switch routingRes {
+            case .success(let response):
+                latencies.append(response.latencyMs)
+                if response.statusCode == 200,
+                   let json = try? JSONSerialization.jsonObject(with: response.data) as? [String: Any] {
+                    anySubSuccess = true
+                    result.lanes = Self.parseRoutingLanes(json["lanes"])
+                    cachedRouting = CachedRouting(lanes: result.lanes)
+                } else {
+                    let msg = response.statusCode == 200
+                        ? "Malformed /api/routing JSON"
+                        : "/api/routing HTTP \(response.statusCode)"
+                    subFailures.append(msg)
+                    if let cached = cachedRouting {
+                        usedCachedFallback = true
+                        result.lanes = cached.lanes
+                    }
+                }
+            case .failure(let error):
+                subFailures.append("routing: \(Self.conciseError(error))")
                 if let cached = cachedRouting {
                     usedCachedFallback = true
                     result.lanes = cached.lanes
                 }
             }
-        case .failure(let error):
-            subFailures.append("routing: \(Self.conciseError(error))")
-            if let cached = cachedRouting {
-                usedCachedFallback = true
-                result.lanes = cached.lanes
-            }
+        } else if let cached = cachedRouting {
+            result.lanes = cached.lanes
         }
 
         // Parse /api/nodes (when polled) or emit cached nodes status before finalizing dashboard health
@@ -604,7 +641,8 @@ public actor RemoteFleetCollector: TelemetryCollector {
         config: AppConfig,
         discoveredRemoteURLs: [URL],
         timeout: TimeInterval,
-        now: Date
+        now: Date,
+        menuBarOnly: Bool
     ) async -> (nodes: [RemoteServerNodeStatus], sources: [SourceStatus], prometheusHosts: [RemoteHostGPUSummary]) {
         var targets: [DirectTarget] = []
         var seenKeys = builtInCanonicalHostPortKeys(config: config)
@@ -661,19 +699,38 @@ public actor RemoteFleetCollector: TelemetryCollector {
             )
         }
 
+        let validTargetIDs = Set(targets.map(\.id))
+        cachedDirectNodes = cachedDirectNodes.filter { validTargetIDs.contains($0.key) }
+        cachedDirectSources = cachedDirectSources.filter { validTargetIDs.contains($0.key) }
+
         var indexed: [(Int, DirectProbeOutput)] = []
         indexed.reserveCapacity(targets.count)
+        var targetsToProbe: [(Int, DirectTarget)] = []
+        targetsToProbe.reserveCapacity(targets.count)
 
-        await withTaskGroup(of: (Int, DirectProbeOutput).self) { group in
-            for (index, target) in targets.enumerated() {
+        for (index, target) in targets.enumerated() {
+            if menuBarOnly && target.kind != .prometheusGPU && target.kind != .customFleetDashboard {
+                if let cachedNode = cachedDirectNodes[target.id],
+                   let cachedSource = cachedDirectSources[target.id] {
+                    indexed.append((index, DirectProbeOutput(node: cachedNode, source: cachedSource, gpuHosts: [])))
+                }
+                continue
+            }
+            targetsToProbe.append((index, target))
+        }
+
+        await withTaskGroup(of: (Int, String, DirectProbeOutput).self) { group in
+            for (index, target) in targetsToProbe {
                 group.addTask {
                     let output = await self.probeDirectTarget(target, timeout: timeout, now: now)
-                    return (index, output)
+                    return (index, target.id, output)
                 }
             }
 
-            for await item in group {
-                indexed.append(item)
+            for await (index, targetID, output) in group {
+                cachedDirectNodes[targetID] = output.node
+                cachedDirectSources[targetID] = output.source
+                indexed.append((index, output))
             }
         }
 

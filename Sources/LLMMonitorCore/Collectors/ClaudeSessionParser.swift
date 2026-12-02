@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 public struct ClaudeAggregatedModelUsage: Sendable, Equatable {
@@ -69,10 +70,12 @@ public actor ClaudeSessionParser {
     private static let maxRecentFiles = 200
     private static let sevenDaysSeconds: TimeInterval = 7 * 24 * 60 * 60
     private static let twentyFourHoursSeconds: TimeInterval = 24 * 60 * 60
+    private static let usageMarkerBytes: [UInt8] = Array("\"usage\"".utf8)
 
     private let fileSystem: any FileSystemReading
     private let homeDirectory: String
     private var fileCache: [String: CachedFileTurns] = [:]
+    private let decoder = JSONDecoder()
     private let fractionalFormatter: ISO8601DateFormatter
     private let standardFormatter: ISO8601DateFormatter
 
@@ -103,16 +106,6 @@ public actor ClaudeSessionParser {
             return []
         }
 
-        let allFiles = fileSystem.listFiles(
-            inDirectory: projectsDir,
-            matchingExtension: "jsonl",
-            maxDepth: 4
-        )
-        guard !allFiles.isEmpty else {
-            fileCache.removeAll()
-            return []
-        }
-
         let cutoff7d = now.addingTimeInterval(-Self.sevenDaysSeconds)
         let cutoff24h = now.addingTimeInterval(-Self.twentyFourHoursSeconds)
 
@@ -123,20 +116,58 @@ public actor ClaudeSessionParser {
         }
 
         var candidates: [FileCandidate] = []
-        candidates.reserveCapacity(min(allFiles.count, Self.maxRecentFiles))
 
-        for path in allFiles {
-            if !(isLocalFS && projectsDirAllowed) {
+        if let localFS = fileSystem as? LocalFileSystemReader {
+            let entries = localFS.listFilesWithMetadata(
+                inDirectory: projectsDir,
+                matchingExtension: "jsonl",
+                maxDepth: 4,
+                modifiedSince: cutoff7d
+            )
+            guard !entries.isEmpty else {
+                fileCache.removeAll()
+                return []
+            }
+            candidates.reserveCapacity(min(entries.count, Self.maxRecentFiles))
+            for entry in entries {
+                if !projectsDirAllowed {
+                    guard AllowlistPolicy.isAllowedFilePath(entry.path, allowedRoots: allowedRoots) else {
+                        continue
+                    }
+                }
+                if let mtime = entry.modificationDate, mtime < cutoff7d {
+                    continue
+                }
+                candidates.append(
+                    FileCandidate(
+                        path: entry.path,
+                        mtime: entry.modificationDate,
+                        size: entry.fileSize
+                    )
+                )
+            }
+        } else {
+            let allFiles = fileSystem.listFiles(
+                inDirectory: projectsDir,
+                matchingExtension: "jsonl",
+                maxDepth: 4
+            )
+            guard !allFiles.isEmpty else {
+                fileCache.removeAll()
+                return []
+            }
+            candidates.reserveCapacity(min(allFiles.count, Self.maxRecentFiles))
+            for path in allFiles {
                 guard AllowlistPolicy.isAllowedFilePath(path, allowedRoots: allowedRoots) else {
                     continue
                 }
+                let mtime = fileSystem.modificationDate(atPath: path)
+                if let mtime, mtime < cutoff7d {
+                    continue
+                }
+                let size = fileSystem.fileSize(atPath: path)
+                candidates.append(FileCandidate(path: path, mtime: mtime, size: size))
             }
-            let mtime = fileSystem.modificationDate(atPath: path)
-            if let mtime, mtime < cutoff7d {
-                continue
-            }
-            let size = fileSystem.fileSize(atPath: path)
-            candidates.append(FileCandidate(path: path, mtime: mtime, size: size))
         }
 
         candidates.sort { lhs, rhs in
@@ -359,7 +390,6 @@ public actor ClaudeSessionParser {
     ) -> (turns: [ParsedClaudeTurn], lineCount: Int) {
         guard !data.isEmpty else { return ([], 0) }
 
-        let decoder = JSONDecoder()
         var byDedupeKey: [String: ParsedClaudeTurn] = [:]
         var orderedKeys: [String] = []
         var lineIndex = startingLineIndex
@@ -377,6 +407,9 @@ public actor ClaudeSessionParser {
             parsedLines += 1
 
             guard !slice.isEmpty else { continue }
+            guard Self.sliceContainsASCIIBytes(slice, needle: Self.usageMarkerBytes) else {
+                continue
+            }
             guard let row = try? decoder.decode(RawClaudeLine.self, from: Data(slice)) else {
                 continue
             }
@@ -422,6 +455,25 @@ public actor ClaudeSessionParser {
         }
 
         return (orderedKeys.compactMap { byDedupeKey[$0] }, parsedLines)
+    }
+
+    @inline(__always)
+    private static func sliceContainsASCIIBytes(_ slice: Data.SubSequence, needle: [UInt8]) -> Bool {
+        let needleCount = needle.count
+        guard needleCount > 0 else { return true }
+        guard slice.count >= needleCount else { return false }
+
+        return slice.withUnsafeBytes { rawBuffer -> Bool in
+            guard let base = rawBuffer.baseAddress else {
+                return false
+            }
+            return needle.withUnsafeBytes { needleBuffer -> Bool in
+                guard let needleBase = needleBuffer.baseAddress else {
+                    return false
+                }
+                return Darwin.memmem(base, rawBuffer.count, needleBase, needleCount) != nil
+            }
+        }
     }
 
     private func parseISO8601(_ raw: String) -> Date? {

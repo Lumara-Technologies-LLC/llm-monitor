@@ -449,4 +449,61 @@ final class MonitorCoordinatorTests: XCTestCase {
         let pausedMode = await coordinator.currentActivityMode()
         XCTAssertEqual(pausedMode, .paused)
     }
+
+    @MainActor
+    func testCoordinatorLowPowerModeStateAndViewModelForwarding() async throws {
+        let tempDir = try TestTempDirectory.make(prefix: "LLMMonitorLowPower")
+        defer { TestTempDirectory.remove(tempDir) }
+
+        let store = ConfigStore(fileURL: tempDir.appendingPathComponent("config.json"))
+        let config = AppConfig(
+            enableLocalGPU: false,
+            enableLocalRuntimes: false,
+            enableRemoteFleet: false,
+            enableCloudUsage: false
+        )
+        try store.save(config)
+
+        let coordinator = MonitorCoordinator(
+            config: config,
+            gpuCollector: AppleSiliconGPUCollector(hardwareReader: MockLocalHardwareReader()),
+            localRuntimeCollector: LocalRuntimeCollector(
+                transport: MockHTTPTransport(),
+                fileSystem: MockFileSystemReading(),
+                hardwareReader: MockLocalHardwareReader(),
+                homeDirectory: "/mock-home"
+            ),
+            remoteCollector: RemoteFleetCollector(
+                transport: MockHTTPTransport(),
+                fileSystem: MockFileSystemReading(),
+                homeDirectory: "/mock-home"
+            ),
+            cloudCollector: CloudUsageCollector(
+                transport: MockHTTPTransport(),
+                sqlite: MockSQLiteQuerying(),
+                fileSystem: MockFileSystemReading(),
+                homeDirectory: "/mock-home"
+            ),
+            configStore: store
+        )
+
+        let initialLowPower = await coordinator.currentLowPowerMode()
+        XCTAssertFalse(initialLowPower)
+
+        await coordinator.setLowPowerMode(true)
+        let enabledLowPower = await coordinator.currentLowPowerMode()
+        XCTAssertTrue(enabledLowPower)
+
+        await coordinator.startPolling { _ in }
+        await coordinator.setLowPowerMode(false)
+        let disabledLowPower = await coordinator.currentLowPowerMode()
+        XCTAssertFalse(disabledLowPower)
+        await coordinator.stopPolling()
+
+        let viewModel = MonitorViewModel(coordinator: coordinator, configStore: store)
+        viewModel.setLowPowerMode(true)
+        try? await Task.sleep(for: .milliseconds(30))
+        let forwardedLowPower = await coordinator.currentLowPowerMode()
+        XCTAssertTrue(forwardedLowPower)
+    }
 }

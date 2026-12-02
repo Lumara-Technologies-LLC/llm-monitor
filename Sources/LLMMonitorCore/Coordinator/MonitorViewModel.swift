@@ -19,13 +19,14 @@ public final class MonitorViewModel {
 
     private let coordinator: MonitorCoordinator
     private let configStore: ConfigStore
-    private let probeService: EndpointProbeService
+    private var probeService: EndpointProbeService?
     private var pollingGeneration: UInt64 = 0
     private var configUpdateTask: Task<Void, Never>?
     private var isPopoverVisible: Bool = false
     private var isDashboardWindowVisible: Bool = false
     private var isSystemPaused: Bool = false
     private var lastSubmittedActivityMode: PollingActivityMode?
+    private var lastSubmittedLowPowerMode: Bool?
 
     public var configFileURL: URL {
         configStore.fileURL
@@ -34,7 +35,7 @@ public final class MonitorViewModel {
     public init(
         coordinator: MonitorCoordinator = MonitorCoordinator.makeDefault(),
         configStore: ConfigStore = ConfigStore(),
-        probeService: EndpointProbeService = EndpointProbeService()
+        probeService: EndpointProbeService? = nil
     ) {
         let loadedConfig = configStore.load()
         self.coordinator = coordinator
@@ -48,7 +49,15 @@ public final class MonitorViewModel {
         rawURL: String,
         kind: CustomRemoteEndpoint.Kind
     ) async -> EndpointProbeResult {
-        await probeService.probe(
+        let service: EndpointProbeService
+        if let existing = probeService {
+            service = existing
+        } else {
+            let created = EndpointProbeService()
+            probeService = created
+            service = created
+        }
+        return await service.probe(
             rawURL: rawURL,
             kind: kind,
             timeout: max(2.0, config.requestTimeoutSeconds)
@@ -58,7 +67,7 @@ public final class MonitorViewModel {
     public func start() {
         pollingGeneration &+= 1
         let generation = pollingGeneration
-        isRefreshing = true
+        setRefreshing(true)
         let initialMode = resolvedActivityMode()
         lastSubmittedActivityMode = initialMode
 
@@ -70,7 +79,7 @@ public final class MonitorViewModel {
                     guard let self, self.pollingGeneration == generation else { return }
                     self.snapshot = snapshot
                     self.lastUpdated = snapshot.generatedAt
-                    self.isRefreshing = false
+                    self.setRefreshing(false)
                 }
             }
         }
@@ -78,7 +87,7 @@ public final class MonitorViewModel {
 
     public func stop() {
         pollingGeneration &+= 1
-        isRefreshing = false
+        setRefreshing(false)
         configUpdateTask?.cancel()
         configUpdateTask = nil
 
@@ -89,8 +98,8 @@ public final class MonitorViewModel {
     }
 
     public func refreshNow() async {
-        isRefreshing = true
-        defer { isRefreshing = false }
+        setRefreshing(true)
+        defer { setRefreshing(false) }
 
         if let pendingUpdate = configUpdateTask {
             _ = await pendingUpdate.value
@@ -146,6 +155,21 @@ public final class MonitorViewModel {
         guard isSystemPaused != paused else { return }
         isSystemPaused = paused
         syncPollingActivityMode()
+    }
+
+    public func setLowPowerMode(_ enabled: Bool) {
+        guard lastSubmittedLowPowerMode != enabled else { return }
+        lastSubmittedLowPowerMode = enabled
+        let coordinator = self.coordinator
+        Task {
+            await coordinator.setLowPowerMode(enabled)
+        }
+    }
+
+    private func setRefreshing(_ refreshing: Bool) {
+        if isRefreshing != refreshing {
+            isRefreshing = refreshing
+        }
     }
 
     private func resolvedActivityMode() -> PollingActivityMode {

@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 public struct DiscoveredEndpoints: Sendable, Equatable {
     public var localOpenAIBaseURLs: [URL]
@@ -19,6 +20,14 @@ public struct DiscoveredEndpoints: Sendable, Equatable {
 }
 
 public struct ConfigDiscovery: Sendable {
+    private struct CachedURLsEntry: Sendable {
+        let mtime: Date?
+        let size: UInt64?
+        let urls: [String]
+    }
+
+    private static let parsedFileCache = OSAllocatedUnfairLock<[String: CachedURLsEntry]>(initialState: [:])
+
     private let fileSystem: any FileSystemReading
     private let homeDirectory: String
 
@@ -42,18 +51,18 @@ public struct ConfigDiscovery: Sendable {
 
         let fleetModelsPath = URL(fileURLWithPath: homeDirectory, isDirectory: true)
             .appendingPathComponent(".config/fleet-models/models.json", isDirectory: false).path
-        if AllowlistPolicy.isAllowedFilePath(fleetModelsPath, allowedRoots: allowedRoots),
-           fileSystem.fileExists(atPath: fleetModelsPath),
-           let data = try? fileSystem.readData(atPath: fleetModelsPath, maxBytes: 1_048_576) {
-            candidateStrings.append(contentsOf: extractFleetModelsURLs(from: data))
+        if AllowlistPolicy.isAllowedFilePath(fleetModelsPath, allowedRoots: allowedRoots) {
+            candidateStrings.append(
+                contentsOf: loadExtractedURLs(atPath: fleetModelsPath, extractor: extractFleetModelsURLs)
+            )
         }
 
         let opencodePath = URL(fileURLWithPath: homeDirectory, isDirectory: true)
             .appendingPathComponent(".config/opencode/opencode.json", isDirectory: false).path
-        if AllowlistPolicy.isAllowedFilePath(opencodePath, allowedRoots: allowedRoots),
-           fileSystem.fileExists(atPath: opencodePath),
-           let data = try? fileSystem.readData(atPath: opencodePath, maxBytes: 1_048_576) {
-            candidateStrings.append(contentsOf: extractOpenCodeURLs(from: data))
+        if AllowlistPolicy.isAllowedFilePath(opencodePath, allowedRoots: allowedRoots) {
+            candidateStrings.append(
+                contentsOf: loadExtractedURLs(atPath: opencodePath, extractor: extractOpenCodeURLs)
+            )
         }
 
         for rawURL in candidateStrings {
@@ -80,6 +89,43 @@ public struct ConfigDiscovery: Sendable {
         }
 
         return result
+    }
+
+    private func loadExtractedURLs(atPath path: String, extractor: (Data) -> [String]) -> [String] {
+        if fileSystem is LocalFileSystemReader {
+            guard fileSystem.fileExists(atPath: path) else {
+                Self.parsedFileCache.withLock { cache in
+                    _ = cache.removeValue(forKey: path)
+                }
+                return []
+            }
+
+            let mtime = fileSystem.modificationDate(atPath: path)
+            let size = fileSystem.fileSize(atPath: path)
+            if mtime != nil || size != nil,
+               let cached = Self.parsedFileCache.withLock({ $0[path] }),
+               cached.mtime == mtime,
+               cached.size == size {
+                return cached.urls
+            }
+
+            guard let data = try? fileSystem.readData(atPath: path, maxBytes: 1_048_576) else {
+                return []
+            }
+            let urls = extractor(data)
+            if mtime != nil || size != nil {
+                Self.parsedFileCache.withLock { cache in
+                    cache[path] = CachedURLsEntry(mtime: mtime, size: size, urls: urls)
+                }
+            }
+            return urls
+        }
+
+        guard fileSystem.fileExists(atPath: path),
+              let data = try? fileSystem.readData(atPath: path, maxBytes: 1_048_576) else {
+            return []
+        }
+        return extractor(data)
     }
 
     private func extractFleetModelsURLs(from data: Data) -> [String] {

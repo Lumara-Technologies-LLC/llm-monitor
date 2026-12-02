@@ -46,9 +46,15 @@ public final class URLSessionHTTPTransport: NSObject, HTTPTransport, URLSessionT
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.httpCookieAcceptPolicy = .never
         configuration.httpShouldSetCookies = false
+        configuration.urlCache = nil
+        configuration.httpMaximumConnectionsPerHost = 4
 
         self.session = URLSession(configuration: configuration)
         super.init()
+    }
+
+    deinit {
+        session.invalidateAndCancel()
     }
 
     public func get(url: URL, timeout: TimeInterval) async throws -> HTTPResponseData {
