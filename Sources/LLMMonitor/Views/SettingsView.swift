@@ -7,11 +7,9 @@ struct SettingsView: View {
     @Bindable var viewModel: MonitorViewModel
 
     private enum SettingsPane: String, CaseIterable, Identifiable {
-        case general = "General"
-        case fleet = "GPU Fleet & Nodes"
-        case local = "Local Runtimes"
-        case cloud = "Cloud & Harnesses"
-        case privacy = "Privacy & Config"
+        case general = "General & HUD"
+        case fleet = "Remote Fleet"
+        case sourcesPrivacy = "Sources & Privacy"
 
         var id: String { rawValue }
 
@@ -19,9 +17,7 @@ struct SettingsView: View {
             switch self {
             case .general: return "slider.horizontal.3"
             case .fleet: return "server.rack"
-            case .local: return "cpu.fill"
-            case .cloud: return "cloud.fill"
-            case .privacy: return "lock.shield.fill"
+            case .sourcesPrivacy: return "lock.shield.fill"
             }
         }
 
@@ -29,19 +25,15 @@ struct SettingsView: View {
             switch self {
             case .general: return Theme.coolStart
             case .fleet: return Color(red: 0.46, green: 0.76, blue: 0.18)
-            case .local: return Theme.coolEnd
-            case .cloud: return Color(red: 0.48, green: 0.42, blue: 0.96)
-            case .privacy: return Theme.warmStart
+            case .sourcesPrivacy: return Theme.warmStart
             }
         }
 
         var subtitle: String {
             switch self {
-            case .general: return "Startup, floating HUD, and polling cadence"
+            case .general: return "Startup, floating HUD, alerts, electricity rate, and polling"
             case .fleet: return "Connect GPU dashboards, vLLM, TabbyAPI, Ollama, LiteLLM, and DCGM"
-            case .local: return "Apple Silicon GPU and auto-discovered local inference servers"
-            case .cloud: return "Read-only local usage and rate-limit integrations"
-            case .privacy: return "Allowlist guardrails, config file location, and reset"
+            case .sourcesPrivacy: return "Local runtimes, CLI harnesses, security guardrails, and config storage"
             }
         }
     }
@@ -91,6 +83,7 @@ struct SettingsView: View {
 
     @State private var selectedPane: SettingsPane = .fleet
     @State private var draft: AppConfig
+    @State private var electricityRateText: String
     @State private var launchAtLogin: Bool = false
     @State private var launchAtLoginMessage: String?
 
@@ -114,6 +107,7 @@ struct SettingsView: View {
     init(viewModel: MonitorViewModel) {
         self.viewModel = viewModel
         self._draft = State(initialValue: viewModel.config)
+        self._electricityRateText = State(initialValue: Self.formatRateInput(viewModel.config.electricityRateCentsPerKWh))
     }
 
     private var hasUnsavedChanges: Bool {
@@ -144,11 +138,13 @@ struct SettingsView: View {
         .frame(minWidth: 660, idealWidth: 760, minHeight: 520, idealHeight: 600)
         .onAppear {
             draft = viewModel.config
+            electricityRateText = Self.formatRateInput(viewModel.config.electricityRateCentsPerKWh)
             saveStatusMessage = nil
             refreshLaunchAtLoginState()
         }
         .onChange(of: viewModel.config) { _, newValue in
             draft = newValue
+            electricityRateText = Self.formatRateInput(newValue.electricityRateCentsPerKWh)
         }
         .confirmationDialog(
             "Reset all settings to defaults?",
@@ -157,6 +153,7 @@ struct SettingsView: View {
         ) {
             Button("Reset to Defaults", role: .destructive) {
                 draft = AppConfig.default
+                electricityRateText = Self.formatRateInput(draft.electricityRateCentsPerKWh)
                 viewModel.updateConfig(draft, triggerRefresh: true)
                 probeResults.removeAll()
                 validationFeedback = nil
@@ -282,14 +279,13 @@ struct SettingsView: View {
 
     private func sidebarBadge(for pane: SettingsPane) -> String? {
         switch pane {
-        case .general, .privacy:
+        case .general:
             return nil
         case .fleet:
             return configuredFleetCount > 0 ? "\(configuredFleetCount)" : nil
-        case .local:
-            return onlineLocalRuntimeCount > 0 ? "\(onlineLocalRuntimeCount)" : nil
-        case .cloud:
-            return activeCloudProviderCount > 0 ? "\(activeCloudProviderCount)" : nil
+        case .sourcesPrivacy:
+            let total = onlineLocalRuntimeCount + activeCloudProviderCount
+            return total > 0 ? "\(total)" : nil
         }
     }
 
@@ -341,12 +337,8 @@ struct SettingsView: View {
                         generalPane
                     case .fleet:
                         fleetPane
-                    case .local:
-                        localPane
-                    case .cloud:
-                        cloudPane
-                    case .privacy:
-                        privacyPane
+                    case .sourcesPrivacy:
+                        sourcesPrivacyPane
                     }
                 }
                 .padding(18)
@@ -379,6 +371,7 @@ struct SettingsView: View {
             if hasUnsavedChanges {
                 Button("Revert") {
                     draft = viewModel.config
+                    electricityRateText = Self.formatRateInput(viewModel.config.electricityRateCentsPerKWh)
                     saveStatusMessage = nil
                 }
             }
@@ -421,6 +414,75 @@ struct SettingsView: View {
                     Toggle("Floating HUD Currently Visible", isOn: $viewModel.isFloatingWidgetVisible)
                 }
                 .font(.callout)
+            }
+
+            SectionCard(
+                title: "Power Cost & Alerts",
+                subtitle: "Electricity rate for GPU power cost and proactive macOS notifications",
+                icon: "bolt.badge.clock.fill",
+                accent: Theme.warmStart
+            ) {
+                VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle("Quota Reset, 80% Warning & Limit Alerts", isOn: $draft.enableQuotaAlerts)
+                        Toggle("GPU Thermal Alerts (≥82°C Fleet or Critical Mac)", isOn: $draft.enableThermalAlerts)
+                    }
+                    .font(.callout)
+
+                    Divider().opacity(0.35)
+
+                    HStack(spacing: 8) {
+                        Text("Electricity Rate")
+                            .font(.callout)
+                        Spacer()
+                        TextField("16.84", text: $electricityRateText)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.callout.monospacedDigit())
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 78)
+                            .onChange(of: electricityRateText) { _, newValue in
+                                let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                                if let parsed = Double(trimmed), parsed.isFinite {
+                                    draft.electricityRateCentsPerKWh = min(max(parsed, 0.0), 500.0)
+                                }
+                            }
+                        Text("¢/kWh")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                    }
+
+                    HStack(spacing: 6) {
+                        ForEach([12.0, 16.84, 22.0, 30.0], id: \.self) { rate in
+                            let selected = abs(draft.electricityRateCentsPerKWh - rate) < 0.01
+                            Button("\(Self.formatRateInput(rate))¢") {
+                                draft.electricityRateCentsPerKWh = rate
+                                electricityRateText = Self.formatRateInput(rate)
+                            }
+                            .buttonStyle(.plain)
+                            .font(.caption.monospacedDigit().weight(selected ? .semibold : .regular))
+                            .foregroundStyle(selected ? Theme.coolStart : .secondary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .liquidGlassCapsule(tint: selected ? Theme.coolStart.opacity(0.22) : nil, interactive: true)
+                        }
+                        Spacer()
+                    }
+
+                    let liveWatts = viewModel.snapshot.remote.totalPowerDrawW
+                    if liveWatts > 0 && draft.electricityRateCentsPerKWh > 0 {
+                        let preview = PowerCostCalculator.estimate(
+                            watts: liveWatts,
+                            centsPerKWh: draft.electricityRateCentsPerKWh
+                        )
+                        Text("At \(Int(liveWatts.rounded()))W: \(PowerCostCalculator.formatHourly(preview.usdPerHour)) · \(PowerCostCalculator.formatDaily(preview.usdPerDay)) · ~\(PowerCostCalculator.formatMonthly(preview.usdPerMonth))")
+                            .font(.caption2.monospacedDigit().weight(.medium))
+                            .foregroundStyle(Theme.coolEnd)
+                    } else {
+                        Text("Used to estimate live GPU power cost across Overview, Fleet, and Floating HUD.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
 
             SectionCard(
@@ -774,23 +836,10 @@ struct SettingsView: View {
         )
     }
 
-    // MARK: - Local Runtimes Pane
+    // MARK: - Sources & Privacy Pane
 
-    private var localPane: some View {
+    private var sourcesPrivacyPane: some View {
         VStack(alignment: .leading, spacing: 14) {
-            SectionCard(
-                title: "Local Mac Collectors",
-                subtitle: "Zero-config Apple Silicon GPU and loopback server detection",
-                icon: "cpu.fill",
-                accent: Theme.coolEnd
-            ) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Toggle("Monitor Apple Silicon GPU & Unified Memory (IOKit)", isOn: $draft.enableLocalGPU)
-                    Toggle("Detect Local LLM Runtimes & Open AI Apps", isOn: $draft.enableLocalRuntimes)
-                }
-                .font(.callout)
-            }
-
             SectionCard(
                 title: "Detected Local Runtimes",
                 subtitle: "\(onlineLocalRuntimeCount) online · scanned on loopback (127.0.0.1)",
@@ -838,68 +887,11 @@ struct SettingsView: View {
                 }
             }
 
-            let openApps = viewModel.snapshot.local.runningProcesses.filter { $0.category.lowercased() == "agent" }
-            SectionCard(
-                title: "Open AI Apps on This Mac",
-                subtitle: "\(openApps.count) currently running",
-                icon: "app.badge.checkmark",
-                accent: Color(red: 0.48, green: 0.42, blue: 0.96)
-            ) {
-                if openApps.isEmpty {
-                    Text("No AI desktop apps or CLI agents detected right now.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    FlowLayout(spacing: 6) {
-                        ForEach(openApps) { app in
-                            HStack(spacing: 5) {
-                                Circle()
-                                    .fill(Theme.color(for: .online))
-                                    .frame(width: 6, height: 6)
-                                Text(app.name)
-                                    .font(.caption.weight(.medium))
-                                if app.instanceCount > 1 {
-                                    Text("×\(app.instanceCount)")
-                                        .font(.caption2.monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .background(
-                                Capsule(style: .continuous)
-                                    .fill(Theme.color(for: .online).opacity(0.12))
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // MARK: - Cloud & Harnesses Pane
-
-    private var cloudPane: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            SectionCard(
-                title: "Cloud Telemetry Options",
-                subtitle: "Aggregates local usage files and rate limits without reading API keys",
-                icon: "cloud.fill",
-                accent: Color(red: 0.48, green: 0.42, blue: 0.96)
-            ) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Toggle("Enable Cloud Usage & Model Limit Collection", isOn: $draft.enableCloudUsage)
-                    Toggle("Passive Cloud API Reachability Checks (HEAD only, no credentials)", isOn: $draft.enableCloudReachabilityProbe)
-                        .disabled(!draft.enableCloudUsage)
-                }
-                .font(.callout)
-            }
-
             SectionCard(
                 title: "Connected CLI Harnesses & Cloud Providers",
                 subtitle: "Automatic read-only local discovery",
                 icon: "link",
-                accent: Theme.coolStart
+                accent: Color(red: 0.48, green: 0.42, blue: 0.96)
             ) {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(Self.supportedHarnesses) { harness in
@@ -941,13 +933,7 @@ struct SettingsView: View {
                     }
                 }
             }
-        }
-    }
 
-    // MARK: - Privacy & Config Pane
-
-    private var privacyPane: some View {
-        VStack(alignment: .leading, spacing: 14) {
             SectionCard(
                 title: "Fail-Closed Security Guardrails",
                 subtitle: "Enforced inside LLMMonitorCore AllowlistPolicy",
@@ -1244,6 +1230,12 @@ struct SettingsView: View {
     }
 
     private func applyChanges() {
+        let trimmedRate = electricityRateText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let parsedRate = Double(trimmedRate), parsedRate.isFinite {
+            draft.electricityRateCentsPerKWh = min(max(parsedRate, 0.0), 500.0)
+        }
+        electricityRateText = Self.formatRateInput(draft.electricityRateCentsPerKWh)
+
         let trimmedFleet = draft.fleetDashboardURL.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedFleet.isEmpty {
             guard let url = URL(string: trimmedFleet) else {
@@ -1258,5 +1250,14 @@ struct SettingsView: View {
 
         viewModel.updateConfig(draft, triggerRefresh: true)
         saveStatusMessage = "Saved & refreshing"
+    }
+
+    private static func formatRateInput(_ rate: Double) -> String {
+        let clamped = rate.isFinite ? min(max(rate, 0.0), 500.0) : 16.84
+        if clamped.rounded() == clamped {
+            return String(format: "%.0f", clamped)
+        }
+        let formatted = String(format: "%.2f", clamped)
+        return formatted.hasSuffix("0") ? String(formatted.dropLast()) : formatted
     }
 }

@@ -5,6 +5,7 @@ import SwiftUI
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var viewModel: MonitorViewModel?
+    private let alertNotifier = AlertNotifier()
     private var statusBarController: StatusBarController?
     private var floatingPanelController: FloatingPanelController?
     private var dashboardWindow: NSWindow?
@@ -20,6 +21,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         let vm = MonitorViewModel()
         self.viewModel = vm
+        vm.onAlerts = { [weak self] alerts in
+            self?.alertNotifier.deliver(alerts)
+        }
+        if vm.config.enableQuotaAlerts || vm.config.enableThermalAlerts {
+            alertNotifier.requestAuthorizationIfNeeded()
+        }
 
         self.statusBarController = StatusBarController(
             viewModel: vm,

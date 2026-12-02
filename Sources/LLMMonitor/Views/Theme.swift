@@ -98,6 +98,25 @@ enum Theme {
         }
     }
 
+    static func color(for paceStatus: QuotaPaceStatus) -> Color {
+        switch paceStatus {
+        case .onPace:
+            return coolEnd
+        case .aheadOfPace:
+            return warmEnd
+        case .exhausted:
+            return hotEnd
+        case .unknown:
+            return .secondary
+        }
+    }
+
+    static func paceTooltip(for pace: QuotaPaceAnalysis) -> String {
+        let elapsedPct = Int((pace.elapsedFraction * 100.0).rounded())
+        let usedPct = Int((pace.usedFraction * 100.0).rounded())
+        return "Steady pace: \(elapsedPct)% of window elapsed vs \(usedPct)% used. Vertical tick shows steady burn."
+    }
+
     static func color(for thermal: ThermalLevel) -> Color {
         switch thermal {
         case .nominal:
@@ -625,6 +644,7 @@ struct MetricBar: View {
     var tint: Color? = nil
     var height: CGFloat = 6
     var animated: Bool = true
+    var paceMarkerFraction: Double? = nil
 
     private var clamped: Double {
         min(max(fraction.isFinite ? fraction : 0, 0), 1)
@@ -650,6 +670,18 @@ struct MetricBar: View {
                     Capsule(style: .continuous)
                         .fill(Theme.metricGradient(for: clamped))
                         .frame(width: max(clamped > 0 ? max(height, 4) : 0, proxy.size.width * clamped))
+                }
+            }
+            .overlay(alignment: .leading) {
+                if let marker = paceMarkerFraction,
+                   marker.isFinite,
+                   (0.02...0.98).contains(marker),
+                   proxy.size.width > 4 {
+                    let markerX = min(max(proxy.size.width * marker, 1), proxy.size.width - 1)
+                    RoundedRectangle(cornerRadius: 1, style: .continuous)
+                        .fill(Color.primary.opacity(0.65))
+                        .frame(width: 2, height: height + 4)
+                        .offset(x: markerX - 1)
                 }
             }
             .animation(animated ? .easeOut(duration: 0.35) : nil, value: clamped)
@@ -977,6 +1009,7 @@ struct QuotaProgressRow: View {
         let statusColor = Theme.color(for: quota.status, usedFraction: quota.usedFraction)
         let remainingLabel = Formatters.remainingText(status: quota.status, usedFraction: quota.usedFraction)
         let windowBadge = Formatters.quotaWindowBadge(for: quota, now: now)
+        let pace = QuotaPaceAnalyzer.analyze(quota, now: now)
 
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 5) {
@@ -1011,6 +1044,21 @@ struct QuotaProgressRow: View {
                         .font(.caption2.weight(.medium))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                }
+
+                if let pace, pace.status != .unknown {
+                    let paceColor = Theme.color(for: pace.status)
+                    Text(pace.shortLabel)
+                        .font(.system(size: 9, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(paceColor)
+                        .padding(.horizontal, 5.5)
+                        .padding(.vertical, 1.5)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(paceColor.opacity(0.13))
+                        )
+                        .lineLimit(1)
+                        .help(Theme.paceTooltip(for: pace))
                 }
 
                 if isStale {
@@ -1050,7 +1098,8 @@ struct QuotaProgressRow: View {
                 MetricBar(
                     fraction: barFraction,
                     tint: quota.status == .exhausted ? Theme.hotEnd : nil,
-                    height: 5
+                    height: 5,
+                    paceMarkerFraction: pace?.elapsedFraction
                 )
             } else {
                 MetricBar(fraction: 0, tint: .secondary, height: 4)

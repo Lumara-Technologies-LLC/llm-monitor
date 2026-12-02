@@ -199,7 +199,7 @@ struct RemoteFleetSectionView: View {
 
                         MetricBar(fraction: vramFraction, height: 6)
 
-                        HStack(spacing: 10) {
+                        FlowLayout(spacing: 10) {
                             kpiMini(
                                 icon: "bolt.fill",
                                 text: remote.totalPowerCapW > 0
@@ -213,6 +213,18 @@ struct RemoteFleetSectionView: View {
                                     text: String(format: "Max %.0f°C", remote.maxTempC),
                                     color: Theme.temperatureColor(remote.maxTempC)
                                 )
+                            }
+                            if remote.totalPowerDrawW > 0 && config.electricityRateCentsPerKWh > 0 {
+                                let powerCost = PowerCostCalculator.estimate(
+                                    watts: remote.totalPowerDrawW,
+                                    centsPerKWh: config.electricityRateCentsPerKWh
+                                )
+                                kpiMini(
+                                    icon: "dollarsign.circle.fill",
+                                    text: "\(PowerCostCalculator.formatHourly(powerCost.usdPerHour)) · \(PowerCostCalculator.formatDaily(powerCost.usdPerDay)) · \(PowerCostCalculator.formatMonthly(powerCost.usdPerMonth))",
+                                    color: Theme.coolEnd
+                                )
+                                .help("Live fleet power cost @ \(String(format: "%.2f", config.electricityRateCentsPerKWh))¢/kWh")
                             }
                         }
                     }

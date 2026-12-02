@@ -1,3 +1,4 @@
+import AppKit
 import LLMMonitorCore
 import SwiftUI
 
@@ -9,6 +10,8 @@ struct DashboardView: View {
     var isPopOutWindow: Bool = false
 
     @State private var showSourcesDetails: Bool = false
+    @State private var copiedRouteID: String? = nil
+    @State private var copyResetTask: Task<Void, Never>? = nil
     @Namespace private var tabGlassNamespace
 
     private var snapshot: TelemetrySnapshot { viewModel.snapshot }
@@ -41,9 +44,12 @@ struct DashboardView: View {
     var body: some View {
         VStack(spacing: 0) {
             headerBar
+            if showSourcesDetails {
+                sourcesDetailStrip
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
             Divider().opacity(0.4)
             tabPillBar
-            sourcesStrip
             Divider().opacity(0.35)
 
             ScrollView {
@@ -82,6 +88,9 @@ struct DashboardView: View {
 
     private var headerBar: some View {
         let status = Theme.friendlyStatus(for: snapshot)
+        let configuredSources = snapshot.sources.filter { $0.health != .unconfigured }
+        let configuredCount = configuredSources.count
+        let onlineCount = configuredSources.filter { $0.health == .online }.count
 
         return HStack(spacing: 10) {
             // App icon badge
@@ -105,16 +114,27 @@ struct DashboardView: View {
                     Text("LLMMonitor")
                         .font(.headline.weight(.bold))
 
-                    HStack(spacing: 4) {
-                        Image(systemName: status.icon)
-                            .font(.system(size: 9, weight: .semibold))
-                        Text(status.label)
-                            .font(.caption2.weight(.semibold))
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            showSourcesDetails.toggle()
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: status.icon)
+                                .font(.system(size: 9, weight: .semibold))
+                            Text(configuredCount > 0 ? "\(status.label) · \(onlineCount)/\(configuredCount)" : status.label)
+                                .font(.caption2.weight(.semibold))
+                                .monospacedDigit()
+                            Image(systemName: showSourcesDetails ? "chevron.up" : "chevron.down")
+                                .font(.system(size: 8, weight: .bold))
+                        }
+                        .foregroundStyle(status.color)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .liquidGlassCapsule(tint: status.color.opacity(0.16), interactive: true)
                     }
-                    .foregroundStyle(status.color)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .liquidGlassCapsule(tint: status.color.opacity(0.16), interactive: false)
+                    .buttonStyle(.plain)
+                    .help("Toggle collector signals & latency details")
                 }
 
                 Text("Updated \(Formatters.relativeTime(viewModel.lastUpdated))")
@@ -158,15 +178,6 @@ struct DashboardView: View {
                 }
             }
 
-            if let onPopOut {
-                headerIconButton(help: "Open in Window") {
-                    onPopOut()
-                } label: {
-                    Image(systemName: "macwindow.badge.plus")
-                        .font(.system(size: 12, weight: .medium))
-                }
-            }
-
             headerIconButton(
                 help: viewModel.isFloatingWidgetVisible ? "Hide Floating HUD" : "Show Floating HUD",
                 isActive: viewModel.isFloatingWidgetVisible
@@ -185,21 +196,12 @@ struct DashboardView: View {
             }
 
             Menu {
-                Button("Refresh Now") {
-                    Task { await viewModel.refreshNow() }
-                }
                 if let onPopOut {
                     Button("Open Dashboard Window") {
                         onPopOut()
                     }
+                    Divider()
                 }
-                Button(viewModel.isFloatingWidgetVisible ? "Hide Floating HUD" : "Show Floating HUD") {
-                    viewModel.toggleFloatingWidget()
-                }
-                Button("Settings...") {
-                    onOpenSettings()
-                }
-                Divider()
                 Button("Quit LLMMonitor", role: .destructive) {
                     onQuit()
                 }
@@ -381,84 +383,43 @@ struct DashboardView: View {
         }
     }
 
-    private var sourcesStrip: some View {
-        let onlineCount = snapshot.sources.filter { $0.health == .online }.count
-        let degradedCount = snapshot.sources.filter { $0.health == .degraded }.count
-        let offlineCount = snapshot.sources.filter { $0.health == .offline }.count
-
-        return VStack(alignment: .leading, spacing: 6) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.16)) {
-                    showSourcesDetails.toggle()
-                }
-            } label: {
-                HStack(spacing: 8) {
-                    Text("Signals")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    sourcePill(count: onlineCount, label: "online", color: Theme.color(for: .online))
-                    if degradedCount > 0 {
-                        sourcePill(count: degradedCount, label: "degraded", color: .orange)
-                    }
-                    if offlineCount > 0 {
-                        sourcePill(count: offlineCount, label: "offline", color: Theme.color(for: .offline))
-                    }
-                    Spacer()
-                    Image(systemName: showSourcesDetails ? "chevron.up" : "chevron.down")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            if showSourcesDetails {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(snapshot.sources) { source in
-                            HStack(spacing: 4) {
-                                Circle()
-                                    .fill(Theme.color(for: source.health))
-                                    .frame(width: 6, height: 6)
-                                Text(source.name)
-                                    .font(.caption2)
-                                if let latency = source.latencyMs {
-                                    Text(Formatters.latency(latency))
-                                        .font(.caption2.monospacedDigit())
-                                        .foregroundStyle(.tertiary)
-                                }
-                            }
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(Color.primary.opacity(0.05))
-                            )
-                            .help(source.message ?? Theme.label(for: source.health))
+    private var sourcesDetailStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(snapshot.sources) { source in
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(Theme.color(for: source.health))
+                            .frame(width: 6, height: 6)
+                        Text(source.name)
+                            .font(.caption2)
+                        if let latency = source.latencyMs {
+                            Text(Formatters.latency(latency))
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.tertiary)
                         }
                     }
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color.primary.opacity(0.05))
+                    )
+                    .help(source.message ?? Theme.label(for: source.health))
                 }
             }
+            .padding(.horizontal, 14)
         }
-        .padding(.horizontal, 14)
-        .padding(.bottom, 7)
-    }
-
-    private func sourcePill(count: Int, label: String, color: Color) -> some View {
-        HStack(spacing: 4) {
-            Circle()
-                .fill(color)
-                .frame(width: 6, height: 6)
-            Text("\(count) \(label)")
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.secondary)
-        }
+        .padding(.bottom, 8)
     }
 
     // MARK: - Overview Tab
 
     private var overviewContent: some View {
         VStack(alignment: .leading, spacing: 11) {
+            // Best Route Now banner
+            bestRouteBanner
+
             // Top 2-column hero grid
             HStack(alignment: .top, spacing: 10) {
                 thisMacHeroCard
@@ -473,6 +434,126 @@ struct DashboardView: View {
             // Model Limits & Quotas overview card
             modelLimitsOverviewCard
         }
+    }
+
+    private var bestRouteBanner: some View {
+        let summary = viewModel.routeSummary
+        let best = summary.best
+        let accent: Color = best.map { $0.isTight ? Theme.warmEnd : Theme.coolEnd } ?? .secondary
+        let runnerUp = summary.runnersUp.first
+        let hasSavings = summary.estimatedLocalFleetSavingsUSD24h >= 0.05
+
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(accent.opacity(0.16))
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(accent)
+                }
+                .frame(width: 24, height: 24)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 5) {
+                        Text("Best Now")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .textCase(.uppercase)
+                            .foregroundStyle(accent)
+
+                        if let best {
+                            Text(best.title)
+                                .font(.caption.weight(.semibold))
+                                .lineLimit(1)
+
+                            Text(best.detail)
+                                .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
+                                .foregroundStyle(accent)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1.5)
+                                .background(
+                                    Capsule(style: .continuous)
+                                        .fill(accent.opacity(0.13))
+                                )
+                                .lineLimit(1)
+                        } else {
+                            Text(summary.headline)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+
+                    if runnerUp != nil || hasSavings {
+                        HStack(spacing: 6) {
+                            if let runnerUp {
+                                Text("Next: \(runnerUp.title)")
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1)
+                                    .background(
+                                        Capsule(style: .continuous)
+                                            .fill(Color.primary.opacity(0.06))
+                                    )
+                                    .lineLimit(1)
+                                    .help("\(runnerUp.title) · \(runnerUp.detail)")
+                            }
+
+                            if hasSavings {
+                                Text("Est. \(Formatters.currency(summary.estimatedLocalFleetSavingsUSD24h)) saved/24h")
+                                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                                    .foregroundStyle(Theme.coolEnd)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1)
+                                    .background(
+                                        Capsule(style: .continuous)
+                                            .fill(Theme.coolEnd.opacity(0.13))
+                                    )
+                                    .lineLimit(1)
+                                    .help("Estimated 24h cloud cost avoided by local and GPU fleet tokens")
+                            }
+                        }
+                    }
+                }
+
+                Spacer(minLength: 4)
+
+                if let best {
+                    let isCopied = copiedRouteID == best.id
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(best.copyValue, forType: .string)
+                        copiedRouteID = best.id
+                        copyResetTask?.cancel()
+                        copyResetTask = Task {
+                            try? await Task.sleep(for: .seconds(1.5))
+                            guard !Task.isCancelled else { return }
+                            copiedRouteID = nil
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: isCopied ? "checkmark" : "doc.on.doc")
+                                .font(.system(size: 9.5, weight: .semibold))
+                            Text(isCopied ? "Copied" : "Copy")
+                                .font(.caption2.weight(.semibold))
+                        }
+                        .foregroundStyle(isCopied ? Theme.coolEnd : .primary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(isCopied ? Theme.coolEnd.opacity(0.16) : Color.primary.opacity(0.08))
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .help("Copy \(best.copyValue)")
+                }
+            }
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 9)
+        .liquidGlassSurface(cornerRadius: Theme.cornerRadius)
     }
 
     private var thisMacHeroCard: some View {
@@ -600,7 +681,7 @@ struct DashboardView: View {
                                     .font(.caption2.monospacedDigit().weight(.semibold))
                                     .lineLimit(1)
 
-                                HStack(spacing: 5) {
+                                FlowLayout(spacing: 4) {
                                     microPill(
                                         icon: "bolt.fill",
                                         text: "\(Int(remote.totalPowerDrawW.rounded()))W",
@@ -612,6 +693,18 @@ struct DashboardView: View {
                                             text: "\(Int(remote.maxTempC.rounded()))°C",
                                             color: Theme.temperatureColor(remote.maxTempC)
                                         )
+                                    }
+                                    if remote.totalPowerDrawW > 0 && viewModel.config.electricityRateCentsPerKWh > 0 {
+                                        let powerCost = PowerCostCalculator.estimate(
+                                            watts: remote.totalPowerDrawW,
+                                            centsPerKWh: viewModel.config.electricityRateCentsPerKWh
+                                        )
+                                        microPill(
+                                            icon: "dollarsign.circle.fill",
+                                            text: PowerCostCalculator.formatHourly(powerCost.usdPerHour),
+                                            color: Theme.coolEnd
+                                        )
+                                        .help("\(PowerCostCalculator.formatDaily(powerCost.usdPerDay)) · \(PowerCostCalculator.formatMonthly(powerCost.usdPerMonth)) @ \(String(format: "%.2f", viewModel.config.electricityRateCentsPerKWh))¢/kWh")
                                     }
                                 }
                             }
@@ -890,6 +983,7 @@ struct DashboardView: View {
         let statusColor = Theme.color(for: primaryQuota.status, usedFraction: primaryQuota.usedFraction)
         let remainingLabel = Formatters.remainingText(status: primaryQuota.status, usedFraction: primaryQuota.usedFraction)
         let barFrac = primaryQuota.status == .exhausted ? 1.0 : (primaryQuota.usedFraction ?? 0)
+        let pace = QuotaPaceAnalyzer.analyze(primaryQuota)
         let displayName = provider.displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? Formatters.providerDisplayName(provider.id)
             : provider.displayName
@@ -916,10 +1010,27 @@ struct DashboardView: View {
                             }
                         }
 
-                        Text(primaryQuota.label)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                        HStack(spacing: 5) {
+                            Text(primaryQuota.label)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+
+                            if let pace, pace.status != .unknown {
+                                let paceColor = Theme.color(for: pace.status)
+                                Text(pace.shortLabel)
+                                    .font(.system(size: 9, weight: .semibold).monospacedDigit())
+                                    .foregroundStyle(paceColor)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(
+                                        Capsule(style: .continuous)
+                                            .fill(paceColor.opacity(0.13))
+                                    )
+                                    .lineLimit(1)
+                                    .help(Theme.paceTooltip(for: pace))
+                            }
+                        }
                     }
 
                     Spacer(minLength: 4)
@@ -947,7 +1058,8 @@ struct DashboardView: View {
                 MetricBar(
                     fraction: barFrac,
                     tint: primaryQuota.status == .exhausted ? Theme.hotEnd : nil,
-                    height: 5
+                    height: 5,
+                    paceMarkerFraction: pace?.elapsedFraction
                 )
                 .padding(.leading, 27)
             }

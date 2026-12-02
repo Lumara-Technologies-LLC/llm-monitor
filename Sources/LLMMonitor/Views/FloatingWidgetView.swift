@@ -224,9 +224,20 @@ struct FloatingWidgetView: View {
                         .font(.caption2.weight(.semibold))
                     Spacer()
                     if remote.totalGPUs > 0 {
-                        Text("\(remote.totalGPUs)G · \(Int(remote.totalPowerDrawW.rounded()))W · \(Int(remote.maxTempC.rounded()))°C")
+                        let costSuffix: String = {
+                            guard remote.totalPowerDrawW > 0, viewModel.config.electricityRateCentsPerKWh > 0 else {
+                                return ""
+                            }
+                            let powerCost = PowerCostCalculator.estimate(
+                                watts: remote.totalPowerDrawW,
+                                centsPerKWh: viewModel.config.electricityRateCentsPerKWh
+                            )
+                            return " · \(PowerCostCalculator.formatHourly(powerCost.usdPerHour))"
+                        }()
+                        Text("\(remote.totalGPUs)G · \(Int(remote.totalPowerDrawW.rounded()))W · \(Int(remote.maxTempC.rounded()))°C\(costSuffix)")
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     } else {
                         Text("Offline")
                             .font(.caption2)
@@ -306,8 +317,34 @@ struct FloatingWidgetView: View {
 
             Divider().opacity(0.32)
 
-            // Top 5 Provider Limits
+            // Best Route Now + Top 5 Provider Limits
             VStack(alignment: .leading, spacing: 4.5) {
+                if let best = viewModel.routeSummary.best {
+                    let routeColor = best.isTight ? Theme.warmEnd : Theme.coolEnd
+                    HStack(spacing: 5) {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(routeColor)
+                        Text("Best")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Text(best.title)
+                            .font(.caption2.weight(.semibold))
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        Text(best.detail)
+                            .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(routeColor)
+                            .padding(.horizontal, 5.5)
+                            .padding(.vertical, 1.5)
+                            .background(
+                                Capsule(style: .continuous)
+                                    .fill(routeColor.opacity(0.14))
+                            )
+                            .lineLimit(1)
+                    }
+                }
+
                 HStack {
                     Image(systemName: "gauge.with.dots.needle.67percent")
                         .font(.caption2)

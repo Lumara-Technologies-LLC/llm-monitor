@@ -19,6 +19,8 @@ public final class MonitorViewModel {
 
     private let coordinator: MonitorCoordinator
     private let configStore: ConfigStore
+    private let alertEngine = AlertEngine()
+    @ObservationIgnored public var onAlerts: (@MainActor ([MonitorAlert]) -> Void)?
     private var probeService: EndpointProbeService?
     private var pollingGeneration: UInt64 = 0
     private var configUpdateTask: Task<Void, Never>?
@@ -30,6 +32,10 @@ public final class MonitorViewModel {
 
     public var configFileURL: URL {
         configStore.fileURL
+    }
+
+    public var routeSummary: RouteSummary {
+        RouteAdvisor.recommend(from: snapshot)
     }
 
     public init(
@@ -80,6 +86,7 @@ public final class MonitorViewModel {
                     self.snapshot = snapshot
                     self.lastUpdated = snapshot.generatedAt
                     self.setRefreshing(false)
+                    self.evaluateAlerts(for: snapshot)
                 }
             }
         }
@@ -108,6 +115,7 @@ public final class MonitorViewModel {
         let updated = await coordinator.refreshNow(forceNodesRefresh: true)
         snapshot = updated
         lastUpdated = updated.generatedAt
+        evaluateAlerts(for: updated)
     }
 
     public func updateConfig(_ newConfig: AppConfig) {
@@ -169,6 +177,18 @@ public final class MonitorViewModel {
     private func setRefreshing(_ refreshing: Bool) {
         if isRefreshing != refreshing {
             isRefreshing = refreshing
+        }
+    }
+
+    private func evaluateAlerts(for snapshot: TelemetrySnapshot) {
+        let engine = alertEngine
+        let currentConfig = config
+        Task.detached(priority: .utility) { [weak self] in
+            let alerts = await engine.evaluate(snapshot: snapshot, config: currentConfig)
+            guard !alerts.isEmpty else { return }
+            await MainActor.run { [weak self] in
+                self?.onAlerts?(alerts)
+            }
         }
     }
 

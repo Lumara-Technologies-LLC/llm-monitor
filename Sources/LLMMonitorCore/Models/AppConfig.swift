@@ -45,6 +45,9 @@ public struct AppConfig: Codable, Sendable, Equatable {
     public var floatingWidgetCompact: Bool
     public var fleetDashboardURL: String
     public var customEndpoints: [CustomRemoteEndpoint]
+    public var enableQuotaAlerts: Bool
+    public var enableThermalAlerts: Bool
+    public var electricityRateCentsPerKWh: Double
 
     public init(
         pollIntervalSeconds: TimeInterval = 10.0,
@@ -57,7 +60,10 @@ public struct AppConfig: Codable, Sendable, Equatable {
         showFloatingWidgetOnLaunch: Bool = true,
         floatingWidgetCompact: Bool = false,
         fleetDashboardURL: String = "",
-        customEndpoints: [CustomRemoteEndpoint] = []
+        customEndpoints: [CustomRemoteEndpoint] = [],
+        enableQuotaAlerts: Bool = true,
+        enableThermalAlerts: Bool = true,
+        electricityRateCentsPerKWh: Double = 16.84
     ) {
         self.pollIntervalSeconds = pollIntervalSeconds.isFinite ? min(max(pollIntervalSeconds, 5.0), 300.0) : 10.0
         self.requestTimeoutSeconds = requestTimeoutSeconds.isFinite ? min(max(requestTimeoutSeconds, 1.0), 15.0) : 3.0
@@ -70,6 +76,49 @@ public struct AppConfig: Codable, Sendable, Equatable {
         self.floatingWidgetCompact = floatingWidgetCompact
         self.fleetDashboardURL = fleetDashboardURL
         self.customEndpoints = customEndpoints
+        self.enableQuotaAlerts = enableQuotaAlerts
+        self.enableThermalAlerts = enableThermalAlerts
+        self.electricityRateCentsPerKWh = electricityRateCentsPerKWh.isFinite
+            ? min(max(electricityRateCentsPerKWh, 0.0), 500.0)
+            : 16.84
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case pollIntervalSeconds
+        case requestTimeoutSeconds
+        case enableLocalGPU
+        case enableLocalRuntimes
+        case enableRemoteFleet
+        case enableCloudUsage
+        case enableCloudReachabilityProbe
+        case showFloatingWidgetOnLaunch
+        case floatingWidgetCompact
+        case fleetDashboardURL
+        case customEndpoints
+        case enableQuotaAlerts
+        case enableThermalAlerts
+        case electricityRateCentsPerKWh
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let poll = try container.decodeIfPresent(TimeInterval.self, forKey: .pollIntervalSeconds) ?? 10.0
+        let timeout = try container.decodeIfPresent(TimeInterval.self, forKey: .requestTimeoutSeconds) ?? 3.0
+        self.pollIntervalSeconds = poll.isFinite ? min(max(poll, 5.0), 300.0) : 10.0
+        self.requestTimeoutSeconds = timeout.isFinite ? min(max(timeout, 1.0), 15.0) : 3.0
+        self.enableLocalGPU = try container.decodeIfPresent(Bool.self, forKey: .enableLocalGPU) ?? true
+        self.enableLocalRuntimes = try container.decodeIfPresent(Bool.self, forKey: .enableLocalRuntimes) ?? true
+        self.enableRemoteFleet = try container.decodeIfPresent(Bool.self, forKey: .enableRemoteFleet) ?? true
+        self.enableCloudUsage = try container.decodeIfPresent(Bool.self, forKey: .enableCloudUsage) ?? true
+        self.enableCloudReachabilityProbe = try container.decodeIfPresent(Bool.self, forKey: .enableCloudReachabilityProbe) ?? true
+        self.showFloatingWidgetOnLaunch = try container.decodeIfPresent(Bool.self, forKey: .showFloatingWidgetOnLaunch) ?? true
+        self.floatingWidgetCompact = try container.decodeIfPresent(Bool.self, forKey: .floatingWidgetCompact) ?? false
+        self.fleetDashboardURL = try container.decodeIfPresent(String.self, forKey: .fleetDashboardURL) ?? ""
+        self.customEndpoints = try container.decodeIfPresent([CustomRemoteEndpoint].self, forKey: .customEndpoints) ?? []
+        self.enableQuotaAlerts = try container.decodeIfPresent(Bool.self, forKey: .enableQuotaAlerts) ?? true
+        self.enableThermalAlerts = try container.decodeIfPresent(Bool.self, forKey: .enableThermalAlerts) ?? true
+        let rate = try container.decodeIfPresent(Double.self, forKey: .electricityRateCentsPerKWh) ?? 16.84
+        self.electricityRateCentsPerKWh = rate.isFinite ? min(max(rate, 0.0), 500.0) : 16.84
     }
 
     public static let `default` = AppConfig()
@@ -78,6 +127,9 @@ public struct AppConfig: Codable, Sendable, Equatable {
         var copy = self
         copy.pollIntervalSeconds = pollIntervalSeconds.isFinite ? min(max(pollIntervalSeconds, 5.0), 300.0) : 10.0
         copy.requestTimeoutSeconds = requestTimeoutSeconds.isFinite ? min(max(requestTimeoutSeconds, 1.0), 15.0) : 3.0
+        copy.electricityRateCentsPerKWh = electricityRateCentsPerKWh.isFinite
+            ? min(max(electricityRateCentsPerKWh, 0.0), 500.0)
+            : 16.84
         return copy
     }
 

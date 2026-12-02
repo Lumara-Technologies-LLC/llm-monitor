@@ -41,14 +41,61 @@ struct CloudUsageSectionView: View {
                         .foregroundStyle(.secondary)
                 }
             } else {
+                cloudSummaryRibbon
                 modelLimitsHeroCard
                 if !reachabilityOnlyProviders.isEmpty {
                     otherMonitoredProvidersCard
                 }
-                kpiCard
                 modelBreakdownCard
             }
         }
+    }
+
+    private var cloudSummaryRibbon: some View {
+        let totalTokens24h = cloud.totalInputTokens24h + cloud.totalOutputTokens24h
+
+        return HStack(spacing: 6) {
+            Image(systemName: "chart.line.uptrend.xyaxis")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(Theme.coolEnd)
+
+            Text("\(Formatters.currency(cloud.totalEstimatedCostUSD24h)) today")
+                .font(.caption.monospacedDigit().weight(.semibold))
+                .foregroundStyle(.primary)
+
+            Text("·")
+                .foregroundStyle(.tertiary)
+
+            Text("\(Formatters.currency(cloud.totalEstimatedCostUSD7d)) 7d")
+                .font(.caption.monospacedDigit().weight(.medium))
+                .foregroundStyle(.secondary)
+
+            Text("·")
+                .foregroundStyle(.tertiary)
+
+            Text("\(Formatters.tokens(totalTokens24h)) tok")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+
+            Text("·")
+                .foregroundStyle(.tertiary)
+
+            Text("\(cloud.totalRequests24h) req")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+
+            Spacer(minLength: 4)
+
+            Text("Cloud-only")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 8)
+        .liquidGlassSurface(cornerRadius: Theme.smallCornerRadius)
+        .help("Cloud-only 24h & 7d spend, token, and request totals (excludes local & fleet calls)")
     }
 
     private var modelLimitsHeroCard: some View {
@@ -153,84 +200,53 @@ struct CloudUsageSectionView: View {
     private var otherMonitoredProvidersCard: some View {
         SectionCard(
             title: "Other Monitored Providers",
-            subtitle: "API reachable · pay-as-you-go / no local quota window",
+            subtitle: "Pay-as-you-go · no local quota window",
             icon: "network",
             accent: .secondary
         ) {
-            VStack(alignment: .leading, spacing: 7) {
+            FlowLayout(spacing: 6) {
                 ForEach(reachabilityOnlyProviders) { provider in
-                    HStack(spacing: 8) {
-                        VendorBadgeView(providerID: provider.id, size: 20)
+                    let chipName = shortProviderChipName(provider)
+                    let latencyText = provider.reachabilityLatencyMs.map { Formatters.latency($0) }
+                        ?? Theme.label(for: provider.health)
 
-                        Text(resolvedProviderName(provider))
-                            .font(.caption.weight(.semibold))
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(Theme.color(for: provider.health))
+                            .frame(width: 6, height: 6)
+                        Text(chipName)
+                            .font(.caption2.weight(.semibold))
                             .lineLimit(1)
-
-                        Spacer()
-
-                        if provider.requests24h > 0 {
-                            Text("\(provider.requests24h) req")
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
-                        if provider.estimatedCostUSD24h > 0 {
-                            Text(Formatters.currency(provider.estimatedCostUSD24h))
-                                .font(.caption2.monospacedDigit().weight(.medium))
-                                .foregroundStyle(.primary)
-                        }
-
-                        HStack(spacing: 4) {
-                            Circle()
-                                .fill(Theme.color(for: provider.health))
-                                .frame(width: 6, height: 6)
-                            if let latency = provider.reachabilityLatencyMs {
-                                Text(Formatters.latency(latency))
-                                    .font(.caption2.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                            } else {
-                                Text(Theme.label(for: provider.health))
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(
-                            Capsule(style: .continuous)
-                                .fill(Theme.color(for: provider.health).opacity(0.12))
-                        )
+                        Text(latencyText)
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(
+                        Capsule(style: .continuous)
+                            .fill(Color.primary.opacity(0.055))
+                    )
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .strokeBorder(Theme.color(for: provider.health).opacity(0.22), lineWidth: 0.6)
+                    )
+                    .help(providerChipTooltip(provider))
                 }
             }
         }
     }
 
-    private var kpiCard: some View {
-        SectionCard(
-            title: "Cloud Usage KPIs (Cloud-Only)",
-            subtitle: "Excludes local & fleet calls",
-            icon: "chart.line.uptrend.xyaxis",
-            accent: Theme.coolEnd
-        ) {
-            HStack(spacing: 8) {
-                kpiItem(label: "24h Req", value: "\(cloud.totalRequests24h)")
-                kpiItem(label: "24h Input", value: Formatters.tokens(cloud.totalInputTokens24h))
-                kpiItem(label: "24h Output", value: Formatters.tokens(cloud.totalOutputTokens24h))
-                kpiItem(label: "24h Cost", value: Formatters.currency(cloud.totalEstimatedCostUSD24h))
-                kpiItem(label: "7d Cost", value: Formatters.currency(cloud.totalEstimatedCostUSD7d))
-            }
-        }
-    }
-
     private var modelBreakdownCard: some View {
-        let visibleModels = showAllCloudModels ? cloudModels : Array(cloudModels.prefix(10))
+        let visibleModels = showAllCloudModels ? cloudModels : Array(cloudModels.prefix(5))
 
         return SectionCard(
             title: "Per-Model & Tool Breakdown",
             subtitle: "\(cloudModels.count) cloud model\(cloudModels.count == 1 ? "" : "s")",
             icon: "list.bullet.rectangle.portrait.fill",
             accent: Color(red: 0.48, green: 0.42, blue: 0.96),
-            trailing: cloudModels.count > 10
+            trailing: cloudModels.count > 5
                 ? AnyView(
                     Button(showAllCloudModels ? "Show less" : "Show all (\(cloudModels.count))") {
                         withAnimation(.easeInOut(duration: 0.18)) {
@@ -257,14 +273,14 @@ struct CloudUsageSectionView: View {
                             modelRow(row, isNonCloud: false)
                         }
 
-                        if cloudModels.count > 10 && !showAllCloudModels {
+                        if cloudModels.count > 5 && !showAllCloudModels {
                             Button {
                                 withAnimation(.easeInOut(duration: 0.18)) {
                                     showAllCloudModels = true
                                 }
                             } label: {
                                 HStack(spacing: 4) {
-                                    Text("Show all \(cloudModels.count) models")
+                                    Text("Show all (\(cloudModels.count))")
                                         .font(.caption2.weight(.medium))
                                     Image(systemName: "chevron.down")
                                         .font(.system(size: 9, weight: .semibold))
@@ -321,6 +337,28 @@ struct CloudUsageSectionView: View {
     private func resolvedProviderName(_ provider: CloudProviderSummary) -> String {
         let trimmed = provider.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? Formatters.providerDisplayName(provider.id) : trimmed
+    }
+
+    private func shortProviderChipName(_ provider: CloudProviderSummary) -> String {
+        let style = Theme.vendorStyle(for: provider.id)
+        if !style.shortName.isEmpty && style.shortName.lowercased() != provider.id.lowercased() {
+            return style.shortName
+        }
+        return resolvedProviderName(provider)
+    }
+
+    private func providerChipTooltip(_ provider: CloudProviderSummary) -> String {
+        var parts = [resolvedProviderName(provider), Theme.label(for: provider.health)]
+        if let latency = provider.reachabilityLatencyMs {
+            parts.append(Formatters.latency(latency))
+        }
+        if provider.requests24h > 0 {
+            parts.append("\(provider.requests24h) req/24h")
+        }
+        if provider.estimatedCostUSD24h > 0 {
+            parts.append("\(Formatters.currency(provider.estimatedCostUSD24h))/24h")
+        }
+        return parts.joined(separator: " · ")
     }
 
     private func modelRow(_ row: CloudModelUsageSummary, isNonCloud: Bool) -> some View {
@@ -395,23 +433,5 @@ struct CloudUsageSectionView: View {
             .padding(.leading, 22)
         }
         .padding(.vertical, 2)
-    }
-
-    private func kpiItem(label: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label)
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-            Text(value)
-                .font(.caption.monospacedDigit().weight(.semibold))
-                .lineLimit(1)
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(Color.primary.opacity(0.035))
-        )
     }
 }
