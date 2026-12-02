@@ -34,7 +34,7 @@ Built in Swift 6 with SwiftUI, AppKit, and IOKit. Zero external SwiftPM dependen
 ## Install
 
 ### Prebuilt Binary (Apple Silicon, macOS 14+)
-1. Download `LLMMonitor-v1.0.0-macos-arm64.dmg` (or `.zip`) from [llm-monitor.lumaratechnologies.com](https://llm-monitor.lumaratechnologies.com) or the [latest GitHub Release](https://github.com/Lumara-Technologies-LLC/llm-monitor/releases/latest).
+1. Download `LLMMonitor-v1.2.1-macos-arm64.dmg` (or `.zip`) from [llm-monitor.lumaratechnologies.com](https://llm-monitor.lumaratechnologies.com) or the [latest GitHub Release](https://github.com/Lumara-Technologies-LLC/llm-monitor/releases/latest).
 2. Drag `LLMMonitor.app` to `/Applications`.
 3. Because release builds are currently ad-hoc signed rather than Apple Developer notarized, clear quarantine on first launch:
 
