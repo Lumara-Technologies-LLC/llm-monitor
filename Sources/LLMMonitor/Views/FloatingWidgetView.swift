@@ -211,7 +211,8 @@ struct FloatingWidgetView: View {
                 if let tightest = tightestQuota {
                     let pillColor = Theme.color(for: tightest.status, usedFraction: tightest.usedFraction)
                     let remText = Formatters.remainingText(status: tightest.status, usedFraction: tightest.usedFraction)
-                    Text("\(Theme.vendorStyle(for: tightest.provider).shortName) \(remText)")
+                    let winBadge = Formatters.quotaWindowBadge(for: tightest)
+                    Text("\(Theme.vendorStyle(for: tightest.provider).shortName) \(winBadge.shortCode) \(remText)")
                         .font(.system(size: 9.5, weight: .bold).monospacedDigit())
                         .foregroundStyle(pillColor)
                         .padding(.horizontal, 5.5)
@@ -374,9 +375,22 @@ struct FloatingWidgetView: View {
                         let color = Theme.color(for: quota.status, usedFraction: quota.usedFraction)
                         let remText = Formatters.remainingText(status: quota.status, usedFraction: quota.usedFraction)
                         let shortReset = Formatters.shortResetCountdown(quota.resetsAt)
+                        let winBadge = Formatters.quotaWindowBadge(for: quota)
 
                         HStack(spacing: 5) {
-                            Text(Formatters.providerDisplayName(quota.provider))
+                            Text(winBadge.shortCode)
+                                .font(.system(size: 8.5, weight: .bold, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(winBadge.color)
+                                .padding(.horizontal, 4.5)
+                                .padding(.vertical, 1.5)
+                                .background(
+                                    Capsule(style: .continuous)
+                                        .fill(winBadge.color.opacity(0.16))
+                                )
+                                .fixedSize()
+
+                            Text(Theme.vendorStyle(for: quota.provider).shortName)
                                 .font(.caption2.weight(.medium))
                                 .lineLimit(1)
 
@@ -394,12 +408,12 @@ struct FloatingWidgetView: View {
                                 tint: quota.status == .exhausted ? Theme.hotEnd : nil,
                                 height: 4
                             )
-                            .frame(width: 52)
+                            .frame(width: 48)
 
                             Text(remText)
                                 .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
                                 .foregroundStyle(color)
-                                .frame(width: 52, alignment: .trailing)
+                                .frame(width: 50, alignment: .trailing)
                                 .lineLimit(1)
                         }
                     }

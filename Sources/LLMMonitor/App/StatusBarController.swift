@@ -40,6 +40,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     }
 
     private func configureStatusItem() {
+        statusItem.isVisible = true
         guard let button = statusItem.button else { return }
         button.imagePosition = .imageLeading
         button.target = self
@@ -111,14 +112,14 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         if snapshot.local.gpu.available {
             let gpuPct = Int(snapshot.local.gpu.deviceUtilizationPct.rounded())
             if fleetGPUs > 0 {
-                titleText = "GPU \(gpuPct)% · \(fleetGPUs)G"
+                titleText = "\(gpuPct)%·\(fleetGPUs)G"
             } else {
-                titleText = "GPU \(gpuPct)%"
+                titleText = "\(gpuPct)%"
             }
         } else if fleetGPUs > 0 {
-            titleText = "Fleet \(fleetGPUs)G"
+            titleText = "\(fleetGPUs)G"
         } else {
-            titleText = "GPU --%"
+            titleText = "--%"
         }
 
         let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)

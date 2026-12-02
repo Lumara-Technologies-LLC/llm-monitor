@@ -470,6 +470,111 @@ enum Formatters {
         case .healthJSON: return "Health JSON"
         }
     }
+
+    struct QuotaWindowBadge: Sendable {
+        let shortCode: String
+        let fullLabel: String
+        let icon: String
+        let color: Color
+        let sortRank: Int
+    }
+
+    static func quotaWindowBadge(for quota: CloudQuotaWindow, now: Date = Date()) -> QuotaWindowBadge {
+        let combined = "\(quota.windowLabel) \(quota.label) \(quota.limitId)".lowercased()
+
+        if combined.contains("5h") || combined.contains("5-hour") || combined.contains("5 hour")
+            || combined.contains("five_hour") || combined.contains("five-hour")
+            || combined.contains("session") {
+            return QuotaWindowBadge(
+                shortCode: "5H",
+                fullLabel: "5-Hour",
+                icon: "clock.fill",
+                color: Color(red: 0.10, green: 0.56, blue: 0.96),
+                sortRank: 0
+            )
+        }
+
+        if combined.contains("7d") || combined.contains("7-day") || combined.contains("7 day")
+            || combined.contains("seven_day") || combined.contains("seven-day")
+            || combined.contains("week") {
+            return QuotaWindowBadge(
+                shortCode: "7D",
+                fullLabel: "Weekly",
+                icon: "calendar",
+                color: Color(red: 0.54, green: 0.36, blue: 0.96),
+                sortRank: 1
+            )
+        }
+
+        if combined.contains("30d") || combined.contains("month") || combined.contains("billing") {
+            return QuotaWindowBadge(
+                shortCode: "30D",
+                fullLabel: "Monthly",
+                icon: "calendar.badge.clock",
+                color: Color(red: 0.90, green: 0.55, blue: 0.14),
+                sortRank: 2
+            )
+        }
+
+        if combined.contains("24h") || combined.contains("daily") || combined.contains("1d") || combined.contains("today") {
+            return QuotaWindowBadge(
+                shortCode: "24H",
+                fullLabel: "Daily",
+                icon: "sun.max.fill",
+                color: Color(red: 0.12, green: 0.72, blue: 0.64),
+                sortRank: 0
+            )
+        }
+
+        if let resetsAt = quota.resetsAt {
+            let hours = resetsAt.timeIntervalSince(now) / 3600.0
+            if hours > 0 && hours <= 6.5 {
+                return QuotaWindowBadge(
+                    shortCode: "5H",
+                    fullLabel: "5-Hour",
+                    icon: "clock.fill",
+                    color: Color(red: 0.10, green: 0.56, blue: 0.96),
+                    sortRank: 0
+                )
+            }
+            if hours > 6.5 && hours <= 26.0 {
+                return QuotaWindowBadge(
+                    shortCode: "24H",
+                    fullLabel: "Daily",
+                    icon: "sun.max.fill",
+                    color: Color(red: 0.12, green: 0.72, blue: 0.64),
+                    sortRank: 0
+                )
+            }
+            if hours > 26.0 && hours <= 192.0 {
+                return QuotaWindowBadge(
+                    shortCode: "7D",
+                    fullLabel: "Weekly",
+                    icon: "calendar",
+                    color: Color(red: 0.54, green: 0.36, blue: 0.96),
+                    sortRank: 1
+                )
+            }
+            if hours > 192.0 {
+                return QuotaWindowBadge(
+                    shortCode: "30D",
+                    fullLabel: "Monthly",
+                    icon: "calendar.badge.clock",
+                    color: Color(red: 0.90, green: 0.55, blue: 0.14),
+                    sortRank: 2
+                )
+            }
+        }
+
+        let fallbackCode = quota.windowLabel.isEmpty ? "LIMIT" : quota.windowLabel.uppercased()
+        return QuotaWindowBadge(
+            shortCode: String(fallbackCode.prefix(6)),
+            fullLabel: quota.windowLabel.isEmpty ? "Window" : quota.windowLabel,
+            icon: "gauge.with.dots.needle.67percent",
+            color: .secondary,
+            sortRank: 3
+        )
+    }
 }
 
 struct HealthBadge: View {
@@ -888,26 +993,40 @@ struct QuotaProgressRow: View {
     var body: some View {
         let statusColor = Theme.color(for: quota.status, usedFraction: quota.usedFraction)
         let remainingLabel = Formatters.remainingText(status: quota.status, usedFraction: quota.usedFraction)
+        let windowBadge = Formatters.quotaWindowBadge(for: quota, now: now)
 
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
+                HStack(spacing: 3) {
+                    Image(systemName: windowBadge.icon)
+                        .font(.system(size: 8.5, weight: .bold))
+                    Text("\(windowBadge.shortCode) \(windowBadge.fullLabel)")
+                        .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                }
+                .foregroundStyle(windowBadge.color)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(windowBadge.color.opacity(0.15))
+                )
+                .overlay(
+                    Capsule(style: .continuous)
+                        .strokeBorder(windowBadge.color.opacity(0.28), lineWidth: 0.5)
+                )
+                .lineLimit(1)
+
                 if showProviderPrefix {
                     Text(Formatters.providerDisplayName(quota.provider))
                         .font(.caption.weight(.semibold))
                         .lineLimit(1)
-                    Text("·")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
                 }
 
-                Text(quota.label)
-                    .font(.caption.weight(.medium))
-                    .lineLimit(1)
-
-                if !quota.windowLabel.isEmpty && quota.windowLabel.lowercased() != quota.label.lowercased() {
-                    Text(quota.windowLabel)
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                if shouldShowSecondaryLabel(quota.label, badge: windowBadge) {
+                    Text(quota.label)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
 
@@ -954,6 +1073,19 @@ struct QuotaProgressRow: View {
                 MetricBar(fraction: 0, tint: .secondary, height: 4)
             }
         }
+    }
+
+    private func shouldShowSecondaryLabel(_ rawLabel: String, badge: Formatters.QuotaWindowBadge) -> Bool {
+        let normalized = rawLabel.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalized.isEmpty else { return false }
+        let redundant: Set<String> = [
+            badge.shortCode.lowercased(),
+            badge.fullLabel.lowercased(),
+            "5-hour", "5 hour", "5h", "5h session", "5-hour session", "session",
+            "7-day", "7 day", "7d", "weekly", "7d weekly", "7-day weekly",
+            "monthly", "30d", "30-day", "daily", "24h"
+        ]
+        return !redundant.contains(normalized)
     }
 }
 

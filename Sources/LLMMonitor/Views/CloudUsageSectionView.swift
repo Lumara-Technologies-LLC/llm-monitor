@@ -58,7 +58,13 @@ struct CloudUsageSectionView: View {
                 ? "No active quota windows"
                 : "\(providersWithQuotas.count) providers · \(totalQuotaWindows) windows",
             icon: "gauge.with.dots.needle.67percent",
-            accent: Theme.coolStart
+            accent: Theme.coolStart,
+            trailing: AnyView(
+                HStack(spacing: 4) {
+                    windowLegendPill(code: "5H", label: "Session", color: Color(red: 0.10, green: 0.56, blue: 0.96))
+                    windowLegendPill(code: "7D", label: "Weekly", color: Color(red: 0.54, green: 0.36, blue: 0.96))
+                }
+            )
         ) {
             if providersWithQuotas.isEmpty {
                 Text("No active subscription or rate-limit windows found in local tool telemetry yet.")
@@ -122,7 +128,13 @@ struct CloudUsageSectionView: View {
                             }
 
                             VStack(alignment: .leading, spacing: 7) {
-                                ForEach(provider.quotas) { quota in
+                                let sortedQuotas = provider.quotas.sorted { lhs, rhs in
+                                    let lb = Formatters.quotaWindowBadge(for: lhs).sortRank
+                                    let rb = Formatters.quotaWindowBadge(for: rhs).sortRank
+                                    if lb != rb { return lb < rb }
+                                    return lhs.label < rhs.label
+                                }
+                                ForEach(sortedQuotas) { quota in
                                     QuotaProgressRow(quota: quota)
                                 }
                             }
@@ -292,6 +304,18 @@ struct CloudUsageSectionView: View {
                 }
             }
         }
+    }
+
+    private func windowLegendPill(code: String, label: String, color: Color) -> some View {
+        Text("\(code) \(label)")
+            .font(.system(size: 9, weight: .bold, design: .rounded))
+            .foregroundStyle(color)
+            .padding(.horizontal, 5.5)
+            .padding(.vertical, 2)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(color.opacity(0.13))
+            )
     }
 
     private func resolvedProviderName(_ provider: CloudProviderSummary) -> String {
