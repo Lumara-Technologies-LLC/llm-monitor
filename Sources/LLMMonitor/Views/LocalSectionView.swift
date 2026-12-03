@@ -112,7 +112,7 @@ struct LocalSectionView: View {
         let memFraction = Double(gpu.unifiedMemoryUsedBytes) / Double(memTotal)
 
         return SectionCard(
-            title: "Unified Memory & Thermal",
+            title: "Memory & Thermal",
             icon: "memorychip",
             accent: Theme.color(for: gpu.memoryPressure),
             trailing: AnyView(
@@ -150,7 +150,7 @@ struct LocalSectionView: View {
 
     private var openAIAppsCard: some View {
         SectionCard(
-            title: "Open AI Apps & Coding Agents",
+            title: "Open AI Apps",
             subtitle: agentProcesses.isEmpty ? "None detected" : "\(agentProcesses.count) active",
             icon: "app.badge.checkmark.fill",
             accent: Theme.coolEnd
@@ -170,10 +170,6 @@ struct LocalSectionView: View {
                         HStack(spacing: 6) {
                             VendorBadgeView(providerID: proc.name, size: 18)
 
-                            Circle()
-                                .fill(Theme.color(for: .online))
-                                .frame(width: 6, height: 6)
-
                             Text(proc.name)
                                 .font(.caption.weight(.medium))
                                 .lineLimit(1)
@@ -182,23 +178,13 @@ struct LocalSectionView: View {
                                 Text("×\(proc.instanceCount)")
                                     .font(.caption2.monospacedDigit().weight(.semibold))
                                     .foregroundStyle(.secondary)
-                                    .padding(.horizontal, 4)
-                                    .padding(.vertical, 1)
-                                    .background(
-                                        Capsule(style: .continuous)
-                                            .fill(Color.primary.opacity(0.08))
-                                    )
                             }
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 5)
                         .background(
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(Color.primary.opacity(0.045))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.75)
+                                .fill(Color.primary.opacity(0.05))
                         )
                         .help("PID \(proc.id): \(proc.command)")
                     }

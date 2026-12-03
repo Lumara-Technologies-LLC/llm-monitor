@@ -57,8 +57,9 @@ struct FloatingWidgetView: View {
                         .padding(.vertical, 1.5)
                         .background(
                             Capsule(style: .continuous)
-                                .fill(Color.primary.opacity(0.08))
+                                .fill(Color.primary.opacity(0.07))
                         )
+                        .opacity(0.75)
                         .lineLimit(1)
                 }
 
@@ -239,7 +240,7 @@ struct FloatingWidgetView: View {
                 )
             }
 
-            Divider().opacity(0.32)
+            Divider().opacity(0.22)
 
             // Visual GPU Fleet Micro-Grid
             VStack(alignment: .leading, spacing: 5) {
@@ -314,7 +315,7 @@ struct FloatingWidgetView: View {
 
             // Open AI Apps Pill Row (when any are open)
             if !openAIApps.isEmpty {
-                Divider().opacity(0.32)
+                Divider().opacity(0.22)
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 5) {
@@ -343,7 +344,7 @@ struct FloatingWidgetView: View {
                 }
             }
 
-            Divider().opacity(0.32)
+            Divider().opacity(0.22)
 
             // Best Route Now + Top 5 Provider Limits
             VStack(alignment: .leading, spacing: 4.5) {
@@ -391,7 +392,7 @@ struct FloatingWidgetView: View {
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 } else {
-                    ForEach(topProviderQuotas.prefix(5)) { quota in
+                    ForEach(topProviderQuotas.prefix(4)) { quota in
                         let used = quota.status == .exhausted ? 1.0 : (quota.usedFraction ?? 0)
                         let color = Theme.color(for: quota.status, usedFraction: quota.usedFraction)
                         let remText = Formatters.remainingText(status: quota.status, usedFraction: quota.usedFraction)

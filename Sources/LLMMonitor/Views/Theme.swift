@@ -10,7 +10,7 @@ struct VendorStyle: Sendable {
 enum Theme {
     static let cornerRadius: CGFloat = 14
     static let smallCornerRadius: CGFloat = 10
-    static let cardPadding: CGFloat = 12
+    static let cardPadding: CGFloat = 13
 
     // Accent palette
     static let coolStart = Color(red: 0.14, green: 0.72, blue: 0.94)
@@ -472,8 +472,8 @@ enum Formatters {
         switch tab {
         case .overview: return "Overview"
         case .local: return "Local"
-        case .remote: return "GPUs & Fleet"
-        case .cloud: return "Limits & Cloud"
+        case .remote: return "Fleet"
+        case .cloud: return "Cloud"
         }
     }
 
@@ -798,14 +798,14 @@ extension View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         self
             .background(
-                shape.fill(Color(nsColor: .controlBackgroundColor).opacity(0.62))
+                shape.fill(Color(nsColor: .controlBackgroundColor).opacity(0.56))
             )
             .overlay(
                 shape.strokeBorder(
                     LinearGradient(
                         colors: [
-                            Color.white.opacity(0.22),
-                            Color.primary.opacity(0.06)
+                            Color.white.opacity(0.16),
+                            Color.primary.opacity(0.05)
                         ],
                         startPoint: .top,
                         endPoint: .bottom
