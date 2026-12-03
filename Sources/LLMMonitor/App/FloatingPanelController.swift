@@ -72,6 +72,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         created.delegate = self
 
         self.panel = created
+        attachContentViewIfNeeded(to: created)
         installScreenObserverIfNeeded()
         return created
     }
@@ -92,7 +93,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     }
 
     private func attachContentViewIfNeeded(to panel: FloatingPanel) {
-        guard panel.contentView == nil else { return }
+        guard !(panel.contentView is FloatingHUDContainerView) else { return }
         let frameSize = panel.frame.size
         let rootView = FloatingWidgetView(
             viewModel: viewModel,

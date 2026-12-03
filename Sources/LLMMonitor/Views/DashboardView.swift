@@ -1036,6 +1036,13 @@ struct DashboardView: View {
                                 )
                                 .lineLimit(1)
 
+                            if Formatters.shouldShowSecondaryQuotaLabel(primaryQuota.label, badge: winBadge) {
+                                Text(primaryQuota.label)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+
                             if let pace, pace.status != .unknown {
                                 let paceColor = Theme.color(for: pace.status)
                                 Text(pace.shortLabel)
