@@ -4,6 +4,7 @@ import SwiftUI
 
 struct FloatingWidgetView: View {
     @Bindable var viewModel: MonitorViewModel
+    var onDragStateChanged: ((Bool) -> Void)? = nil
 
     private var snapshot: TelemetrySnapshot { viewModel.snapshot }
     private var isCompact: Bool { viewModel.config.floatingWidgetCompact }
@@ -48,10 +49,23 @@ struct FloatingWidgetView: View {
                         .foregroundStyle(.tertiary)
                 }
 
+                if viewModel.config.floatingWidgetClickThrough {
+                    Text("⌥ move")
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(Color.primary.opacity(0.08))
+                        )
+                        .lineLimit(1)
+                }
+
                 Spacer(minLength: 4)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(HUDDragArea())
+            .overlay(HUDDragArea(onDragStateChanged: onDragStateChanged))
 
             hudControls
         }
@@ -65,7 +79,7 @@ struct FloatingWidgetView: View {
             hudControlButton(
                 symbol: viewModel.config.floatingWidgetClickThrough ? "cursorarrow.slash" : "cursorarrow",
                 help: viewModel.config.floatingWidgetClickThrough
-                    ? "Click-Through Enabled (unlock from menu bar or Settings)"
+                    ? "Click-Through Enabled (hold ⌥ Option to move or click HUD)"
                     : "Enable Click-Through (clicks pass straight through HUD)"
             ) {
                 viewModel.setFloatingWidgetClickThrough(!viewModel.config.floatingWidgetClickThrough)
@@ -472,18 +486,28 @@ struct FloatingWidgetView: View {
 }
 
 private struct HUDDragArea: NSViewRepresentable {
+    var onDragStateChanged: ((Bool) -> Void)?
+
     func makeNSView(context: Context) -> HUDDragNSView {
-        HUDDragNSView()
+        let view = HUDDragNSView()
+        view.onDragStateChanged = onDragStateChanged
+        return view
     }
 
-    func updateNSView(_ nsView: HUDDragNSView, context: Context) {}
+    func updateNSView(_ nsView: HUDDragNSView, context: Context) {
+        nsView.onDragStateChanged = onDragStateChanged
+    }
 }
 
 private final class HUDDragNSView: NSView {
+    var onDragStateChanged: ((Bool) -> Void)?
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
 
     override func mouseDown(with event: NSEvent) {
+        onDragStateChanged?(true)
         window?.performDrag(with: event)
+        onDragStateChanged?(false)
     }
 }

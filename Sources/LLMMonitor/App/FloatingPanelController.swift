@@ -17,44 +17,21 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     private static let expandedSize = NSSize(width: 390, height: 356)
 
     private let viewModel: MonitorViewModel
-    private let panel: FloatingPanel
+    private var panel: FloatingPanel?
     private var lastCompactMode: Bool
     private var isStopped = false
     private var isUpdatingFrame = false
+    private var isOptionUnlockActive = false
+    private var isDraggingHUD = false
     private var persistFrameWorkItem: DispatchWorkItem?
+    private var optionFlagsGlobalMonitor: Any?
+    private var optionFlagsLocalMonitor: Any?
+    private var screenParametersObserver: NSObjectProtocol?
 
     init(viewModel: MonitorViewModel) {
         self.viewModel = viewModel
         self.lastCompactMode = viewModel.config.floatingWidgetCompact
-
-        let initialSize = viewModel.config.floatingWidgetCompact
-            ? Self.compactSize
-            : Self.expandedSize
-        let initialFrame = Self.initialPanelFrame(targetSize: initialSize)
-
-        let panel = FloatingPanel(
-            contentRect: initialFrame,
-            styleMask: [.nonactivatingPanel, .borderless],
-            backing: .buffered,
-            defer: false
-        )
-        panel.level = .floating
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        // Keep background window dragging off so AppKit never hijacks clicks on HUD buttons.
-        // Dragging is handled explicitly by HUDDragArea in the HUD header bar.
-        panel.isMovableByWindowBackground = false
-        panel.backgroundColor = .clear
-        panel.isOpaque = false
-        panel.hasShadow = true
-        panel.hidesOnDeactivate = false
-        panel.ignoresMouseEvents = viewModel.config.floatingWidgetClickThrough
-        panel.alphaValue = viewModel.config.floatingWidgetClickThrough ? 0.84 : 1.0
-
-        self.panel = panel
-
         super.init()
-
-        panel.delegate = self
         syncState()
         observeViewModel()
     }
@@ -63,14 +40,67 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         isStopped = true
         persistFrameWorkItem?.cancel()
         persistFrameWorkItem = nil
-        panel.orderOut(nil)
-        panel.contentView = nil
+        destroyPanel()
     }
 
-    private func attachContentViewIfNeeded() {
+    private func ensurePanel() -> FloatingPanel {
+        if let panel {
+            return panel
+        }
+
+        let targetSize = viewModel.config.floatingWidgetCompact
+            ? Self.compactSize
+            : Self.expandedSize
+        let initialFrame = Self.initialPanelFrame(targetSize: targetSize)
+
+        let created = FloatingPanel(
+            contentRect: initialFrame,
+            styleMask: [.nonactivatingPanel, .borderless],
+            backing: .buffered,
+            defer: false
+        )
+        created.level = .floating
+        created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        // Keep background window dragging off so AppKit never hijacks clicks on HUD buttons.
+        // Dragging is handled explicitly by HUDDragArea in the HUD header bar.
+        created.isMovableByWindowBackground = false
+        created.isReleasedWhenClosed = false
+        created.backgroundColor = .clear
+        created.isOpaque = false
+        created.hasShadow = true
+        created.hidesOnDeactivate = false
+        created.delegate = self
+
+        self.panel = created
+        installScreenObserverIfNeeded()
+        return created
+    }
+
+    private func destroyPanel() {
+        updateOptionMonitors(enabled: false)
+        removeScreenObserver()
+        isOptionUnlockActive = false
+        isDraggingHUD = false
+
+        guard let panel else { return }
+        self.panel = nil
+        panel.ignoresMouseEvents = true
+        panel.orderOut(nil)
+        panel.contentView = nil
+        panel.delegate = nil
+        panel.close()
+    }
+
+    private func attachContentViewIfNeeded(to panel: FloatingPanel) {
         guard panel.contentView == nil else { return }
         let frameSize = panel.frame.size
-        let hostingView = FirstMouseHostingView(rootView: FloatingWidgetView(viewModel: viewModel))
+        let rootView = FloatingWidgetView(
+            viewModel: viewModel,
+            onDragStateChanged: { [weak self] dragging in
+                self?.setDraggingHUD(dragging)
+            }
+        )
+        let hostingView = FirstMouseHostingView(rootView: rootView)
         hostingView.wantsLayer = true
         hostingView.layer?.backgroundColor = NSColor.clear.cgColor
 
@@ -107,42 +137,125 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
 
     private func syncState() {
         let compact = viewModel.config.floatingWidgetCompact
+        guard viewModel.isFloatingWidgetVisible else {
+            lastCompactMode = compact
+            destroyPanel()
+            return
+        }
+
+        let panel = ensurePanel()
+        attachContentViewIfNeeded(to: panel)
+
         if compact != lastCompactMode {
             lastCompactMode = compact
             resizeForMode(compact: compact)
         }
 
-        let clickThrough = viewModel.config.floatingWidgetClickThrough
-        if panel.ignoresMouseEvents != clickThrough {
-            panel.ignoresMouseEvents = clickThrough
+        updateOptionMonitors(enabled: viewModel.config.floatingWidgetClickThrough)
+        applyClickThroughState()
+
+        let clamped = Self.clampFrame(panel.frame, visibleFrames: NSScreen.screens.map(\.visibleFrame))
+        if clamped != panel.frame {
+            isUpdatingFrame = true
+            panel.setFrame(clamped, display: true)
+            isUpdatingFrame = false
         }
-        let targetAlpha: CGFloat = clickThrough ? 0.84 : 1.0
+        if !panel.isVisible {
+            panel.orderFrontRegardless()
+        }
+    }
+
+    private func setDraggingHUD(_ dragging: Bool) {
+        guard isDraggingHUD != dragging else { return }
+        isDraggingHUD = dragging
+        applyClickThroughState()
+    }
+
+    private func applyClickThroughState() {
+        guard let panel else { return }
+        let effectiveClickThrough = viewModel.config.floatingWidgetClickThrough
+            && !isOptionUnlockActive
+            && !isDraggingHUD
+        if panel.ignoresMouseEvents != effectiveClickThrough {
+            panel.ignoresMouseEvents = effectiveClickThrough
+        }
+        let targetAlpha: CGFloat = effectiveClickThrough ? 0.88 : 1.0
         if abs(panel.alphaValue - targetAlpha) > 0.01 {
             panel.alphaValue = targetAlpha
         }
+    }
 
-        if viewModel.isFloatingWidgetVisible {
-            attachContentViewIfNeeded()
-            let clamped = Self.clampFrame(panel.frame, visibleFrames: NSScreen.screens.map(\.visibleFrame))
-            if clamped != panel.frame {
-                isUpdatingFrame = true
-                panel.setFrame(clamped, display: true)
-                isUpdatingFrame = false
+    private func updateOptionMonitors(enabled: Bool) {
+        if !enabled {
+            if let optionFlagsGlobalMonitor {
+                NSEvent.removeMonitor(optionFlagsGlobalMonitor)
+                self.optionFlagsGlobalMonitor = nil
             }
-            if !panel.isVisible {
-                panel.orderFrontRegardless()
+            if let optionFlagsLocalMonitor {
+                NSEvent.removeMonitor(optionFlagsLocalMonitor)
+                self.optionFlagsLocalMonitor = nil
             }
-        } else {
-            if panel.isVisible {
-                panel.orderOut(nil)
+            isOptionUnlockActive = false
+            return
+        }
+
+        if optionFlagsGlobalMonitor == nil {
+            isOptionUnlockActive = NSEvent.modifierFlags.contains(.option)
+            optionFlagsGlobalMonitor = NSEvent.addGlobalMonitorForEvents(
+                matching: .flagsChanged
+            ) { [weak self] event in
+                let hasOption = event.modifierFlags.contains(.option)
+                Task { @MainActor [weak self] in
+                    guard let self, self.isOptionUnlockActive != hasOption else { return }
+                    self.isOptionUnlockActive = hasOption
+                    self.applyClickThroughState()
+                }
             }
-            if panel.contentView != nil {
-                panel.contentView = nil
+        }
+
+        if optionFlagsLocalMonitor == nil {
+            optionFlagsLocalMonitor = NSEvent.addLocalMonitorForEvents(
+                matching: .flagsChanged
+            ) { [weak self] event in
+                let hasOption = event.modifierFlags.contains(.option)
+                Task { @MainActor [weak self] in
+                    guard let self, self.isOptionUnlockActive != hasOption else { return }
+                    self.isOptionUnlockActive = hasOption
+                    self.applyClickThroughState()
+                }
+                return event
             }
         }
     }
 
+    private func installScreenObserverIfNeeded() {
+        guard screenParametersObserver == nil else { return }
+        screenParametersObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, let panel = self.panel else { return }
+                let clamped = Self.clampFrame(panel.frame, visibleFrames: NSScreen.screens.map(\.visibleFrame))
+                if clamped != panel.frame {
+                    self.isUpdatingFrame = true
+                    panel.setFrame(clamped, display: true)
+                    self.isUpdatingFrame = false
+                }
+            }
+        }
+    }
+
+    private func removeScreenObserver() {
+        if let screenParametersObserver {
+            NotificationCenter.default.removeObserver(screenParametersObserver)
+            self.screenParametersObserver = nil
+        }
+    }
+
     private func resizeForMode(compact: Bool) {
+        guard let panel else { return }
         let targetSize = compact ? Self.compactSize : Self.expandedSize
         let current = panel.frame
         let candidate = NSRect(
@@ -159,21 +272,21 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
             panel.animator().setFrame(clamped, display: true)
         } completionHandler: { [weak self] in
             Task { @MainActor [weak self] in
-                guard let self else { return }
+                guard let self, let panel = self.panel else { return }
                 self.isUpdatingFrame = false
-                self.panel.invalidateShadow()
+                panel.invalidateShadow()
                 self.persistFrame(clamped)
             }
         }
     }
 
     func windowDidMove(_ notification: Notification) {
-        guard !isUpdatingFrame else { return }
+        guard !isUpdatingFrame, let panel else { return }
         schedulePersistFrame(panel.frame)
     }
 
     func windowDidResize(_ notification: Notification) {
-        guard !isUpdatingFrame else { return }
+        guard !isUpdatingFrame, let panel else { return }
         schedulePersistFrame(panel.frame)
     }
 
@@ -251,11 +364,6 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
 
         return NSRect(x: clampedX, y: clampedY, width: width, height: height)
     }
-}
-
-private final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override var mouseDownCanMoveWindow: Bool { false }
 }
 
 private final class FloatingHUDContainerView: NSView {

@@ -638,7 +638,7 @@ final class SignatureFeaturesTests: XCTestCase {
         XCTAssertEqual(decoded.enableCloudReachabilityProbe, false)
         XCTAssertEqual(decoded.showFloatingWidgetOnLaunch, false)
         XCTAssertEqual(decoded.floatingWidgetCompact, true)
-        XCTAssertEqual(decoded.floatingWidgetClickThrough, false)
+        XCTAssertEqual(decoded.floatingWidgetClickThrough, true)
         XCTAssertEqual(decoded.fleetDashboardURL, "http://192.0.2.10:8765")
         XCTAssertTrue(decoded.enableQuotaAlerts)
         XCTAssertTrue(decoded.enableThermalAlerts)
@@ -646,13 +646,13 @@ final class SignatureFeaturesTests: XCTestCase {
 
         // Round-trip when toggles and electricity rate are explicitly modified
         var modified = decoded
-        modified.floatingWidgetClickThrough = true
+        modified.floatingWidgetClickThrough = false
         modified.enableQuotaAlerts = false
         modified.enableThermalAlerts = false
         modified.electricityRateCentsPerKWh = 21.5
         let encoded = try JSONEncoder().encode(modified)
         let roundTripped = try JSONDecoder().decode(AppConfig.self, from: encoded)
-        XCTAssertTrue(roundTripped.floatingWidgetClickThrough)
+        XCTAssertFalse(roundTripped.floatingWidgetClickThrough)
         XCTAssertFalse(roundTripped.enableQuotaAlerts)
         XCTAssertFalse(roundTripped.enableThermalAlerts)
         XCTAssertEqual(roundTripped.electricityRateCentsPerKWh, 21.5, accuracy: 0.001)

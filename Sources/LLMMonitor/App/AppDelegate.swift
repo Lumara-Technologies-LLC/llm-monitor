@@ -170,8 +170,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if closedWindow === dashboardWindow {
             dashboardWindow = nil
             viewModel?.setDashboardWindowVisible(false)
+            closedWindow.contentView = nil
+            closedWindow.delegate = nil
         } else if closedWindow === settingsWindow {
             settingsWindow = nil
+            closedWindow.contentView = nil
+            closedWindow.delegate = nil
         }
     }
 
@@ -239,7 +243,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             window.isOpaque = false
             window.isMovableByWindowBackground = false
 
-            let hostingView = NSHostingView(rootView: rootView)
+            let hostingView = FirstMouseHostingView(rootView: rootView)
             hostingView.wantsLayer = true
             hostingView.layer?.backgroundColor = NSColor.clear.cgColor
 
@@ -248,7 +252,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             glassView.contentView = hostingView
             window.contentView = glassView
         } else {
-            window.contentViewController = NSHostingController(rootView: rootView)
+            window.contentView = FirstMouseHostingView(rootView: rootView)
         }
         self.dashboardWindow = window
         viewModel.setDashboardWindowVisible(true)
@@ -293,7 +297,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             window.isOpaque = false
             window.isMovableByWindowBackground = false
 
-            let hostingView = NSHostingView(rootView: rootView)
+            let hostingView = FirstMouseHostingView(rootView: rootView)
             hostingView.wantsLayer = true
             hostingView.layer?.backgroundColor = NSColor.clear.cgColor
 
@@ -302,7 +306,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             glassView.contentView = hostingView
             window.contentView = glassView
         } else {
-            window.contentViewController = NSHostingController(rootView: rootView)
+            window.contentView = FirstMouseHostingView(rootView: rootView)
         }
         self.settingsWindow = window
 
