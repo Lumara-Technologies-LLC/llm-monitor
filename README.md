@@ -11,9 +11,11 @@ Built in Swift 6 with SwiftUI, AppKit, and IOKit. Zero external SwiftPM dependen
 ## Features
 
 ### Menu Bar + Floating HUD
-- **Menu bar status item:** Live readout showing local GPU utilization and active model count.
-- **Popover + pop-out dashboard:** Overview, Local, GPUs & Fleet (expanded 2-column GPU tiles), and Limits & Cloud tabs, plus an optional resizable pop-out macOS window.
-- **Floating HUD panel:** Non-activating translucent overlay with persistent position, GPU sparkline, visual per-GPU micro-grid, open AI apps strip, model limits, and compact 3-row mode.
+- **Menu bar status item:** Compact live readout (`GPU%` and active GPUs/models) with `isVisible = true` and reliable popover click handling.
+- **Popover + pop-out dashboard:** Overview, Local, GPUs & Fleet (expanded 2-column GPU tiles), and Limits & Cloud tabs, plus an optional resizable pop-out macOS window and a **Best Route Now** advisor (`RouteAdvisor`) estimating 24h local/fleet savings.
+- **Floating HUD panel:** Non-activating translucent overlay (`FloatingPanelController`) with persistent position, GPU sparkline, visual per-GPU micro-grid, open AI apps strip, model limits, compact 3-row mode, and Click-Through HUD mode.
+- **Power cost & proactive alerts:** Configurable electricity rate (`electricityRateCentsPerKWh`, default `16.84` cents/kWh) via `PowerCostCalculator` (`$/hr`, `$/day`, `$/mo`), `QuotaPaceAnalyzer` (`On pace` / `Hot` early-cap markers), and `AlertEngine` + `AlertNotifier` notifications for quota resets, 80%/100% quota thresholds, and GPU thermals >= 82 C.
+- **Efficient polling:** `mtime`/size caching across session logs and config discovery, `Canvas`-rendered sparklines, macOS Low Power Mode interval scaling, and pause on sleep/hidden windows.
 
 ### Three Telemetry Scopes
 1. **Local (Apple Silicon + local runtimes & AI apps):**
@@ -21,9 +23,9 @@ Built in Swift 6 with SwiftUI, AppKit, and IOKit. Zero external SwiftPM dependen
    - Local Ollama (`:11434`), LM Studio (`:1234`), MTPLX (`:8000`, `:8002`), and loopback OpenAI-compatible endpoints.
 2. **Remote / Networked GPU & LLM Servers:**
    - Optional Fleet Dashboard (`/api/overview`, `/api/usage`, `/api/routing`, `/api/nodes`) with resilient per-endpoint fallback.
-   - Direct custom endpoints for Prometheus/DCGM GPU exporters (`DCGM_FI_DEV_*` / `nvidia_smi_*`), vLLM (with Prometheus `/metrics` parsing for running/waiting requests and KV cache), Ollama, TabbyAPI (`/v1/model`), LLM Gateways (`/engine` + `/v1/models`), OpenAI-compatible servers, Agent Dashboards (`/api/health`), and generic health JSON endpoints.
+   - Direct custom endpoints for Prometheus/DCGM GPU exporters (`DCGM_FI_DEV_*` / `nvidia_smi_*`), vLLM (with Prometheus `/metrics` parsing for running/waiting requests and KV cache), Ollama, TabbyAPI (`/v1/model`), LLM Gateways (`/engine` + `/v1/models`), OpenAI-compatible servers, Agent Dashboards (`/api/health`), and generic health JSON endpoints, configured via Quick-Connect presets and live `EndpointProbeService` testing in Settings.
 3. **Cloud & Model Limits (Read-Only, Secret-Free):**
-   - Unified provider quota windows and local usage from Claude Code (`~/.claude/projects`), Codex CLI (`~/.codex/sessions`), OpenCode (`~/.local/share/opencode/opencode.db`), OMP (`~/.omp/agent/agent.db`), Hermes (`~/.hermes/state.db`), and DeepSeek worker logs (`~/.local/state/ds-worker`).
+   - Unified provider quota windows with distinct `5H` (5-Hour) and `7D` (Weekly) badges (`QuotaWindowBadge`) and local usage from Claude Code (`~/.claude/projects`), Codex CLI (`~/.codex/sessions`), OpenCode (`~/.local/share/opencode/opencode.db`), OMP (`~/.omp/agent/agent.db`), Hermes (`~/.hermes/state.db`), and DeepSeek worker logs (`~/.local/state/ds-worker`).
    - Optional passive API reachability checks (Anthropic, OpenAI, DeepSeek, xAI, Google Gemini, OpenCode) without touching API keys or credentials.
 
 ### Security and Privacy Model
@@ -62,13 +64,14 @@ Settings are saved locally at:
 ~/Library/Application Support/LLMMonitor/config.json
 ```
 
-Use **Settings...** from the menu bar right-click menu to configure polling intervals, timeouts, scope toggles, an optional Fleet Dashboard URL, and any number of custom remote LLM/GPU endpoints.
+Use **Settings...** from the menu bar header or right-click menu to configure polling intervals, timeouts, HUD compact/click-through modes, quota/thermal alerts, electricity rate (`cents/kWh`), scope toggles, an optional Fleet Dashboard URL, and any number of custom remote LLM/GPU endpoints with live connection testing.
 
 ## Project Layout
 
-- `Sources/LLMMonitorCore/` - Collectors, models, allowlist policy, SQLite/HTTP/filesystem infrastructure, and `MonitorCoordinator`.
-- `Sources/LLMMonitor/` - SwiftUI dashboard, floating HUD panel, status bar controller, and Settings UI.
-- `Tests/LLMMonitorTests/` - XCTest suites covering local, remote, cloud, fault isolation, and security allowlist rules.
+- `CLAUDE.md` - Agent instructions, safety rails, key-file map, and verified local commands.
+- `Sources/LLMMonitorCore/` - Collectors, models (`QuotaPaceAnalyzer`, `RouteAdvisor`, `PowerCostCalculator`), allowlist policy, SQLite/HTTP/filesystem infrastructure, and `MonitorCoordinator`.
+- `Sources/LLMMonitor/` - SwiftUI dashboard, floating HUD panel (`FloatingPanelController`), status bar controller, notifications (`AlertNotifier`), and Settings UI.
+- `Tests/LLMMonitorTests/` - XCTest suites covering local, remote, cloud, fault isolation, signature features, and security allowlist rules.
 - `scripts/build_app.sh` - Release build and `.app` bundle script.
 - `scripts/package_release.sh` - `.dmg`, `.zip`, and SHA-256 release packaging script.
 - `site/` - Static download page deployed to Cloudflare Pages.
