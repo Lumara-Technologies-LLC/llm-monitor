@@ -60,7 +60,7 @@ public struct AppConfig: Codable, Sendable, Equatable {
         enableCloudReachabilityProbe: Bool = true,
         showFloatingWidgetOnLaunch: Bool = true,
         floatingWidgetCompact: Bool = false,
-        floatingWidgetClickThrough: Bool = true,
+        floatingWidgetClickThrough: Bool = false,
         fleetDashboardURL: String = "",
         customEndpoints: [CustomRemoteEndpoint] = [],
         enableQuotaAlerts: Bool = true,
@@ -117,7 +117,7 @@ public struct AppConfig: Codable, Sendable, Equatable {
         self.enableCloudReachabilityProbe = try container.decodeIfPresent(Bool.self, forKey: .enableCloudReachabilityProbe) ?? true
         self.showFloatingWidgetOnLaunch = try container.decodeIfPresent(Bool.self, forKey: .showFloatingWidgetOnLaunch) ?? true
         self.floatingWidgetCompact = try container.decodeIfPresent(Bool.self, forKey: .floatingWidgetCompact) ?? false
-        self.floatingWidgetClickThrough = try container.decodeIfPresent(Bool.self, forKey: .floatingWidgetClickThrough) ?? true
+        self.floatingWidgetClickThrough = try container.decodeIfPresent(Bool.self, forKey: .floatingWidgetClickThrough) ?? false
         self.fleetDashboardURL = try container.decodeIfPresent(String.self, forKey: .fleetDashboardURL) ?? ""
         self.customEndpoints = try container.decodeIfPresent([CustomRemoteEndpoint].self, forKey: .customEndpoints) ?? []
         self.enableQuotaAlerts = try container.decodeIfPresent(Bool.self, forKey: .enableQuotaAlerts) ?? true

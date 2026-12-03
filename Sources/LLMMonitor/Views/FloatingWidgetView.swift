@@ -5,6 +5,7 @@ import SwiftUI
 struct FloatingWidgetView: View {
     @Bindable var viewModel: MonitorViewModel
     var onDragStateChanged: ((Bool) -> Void)? = nil
+    var onDragEnded: ((NSRect) -> Void)? = nil
 
     private var snapshot: TelemetrySnapshot { viewModel.snapshot }
     private var isCompact: Bool { viewModel.config.floatingWidgetCompact }
@@ -26,6 +27,12 @@ struct FloatingWidgetView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(
+            HUDDragArea(
+                onDragStateChanged: onDragStateChanged,
+                onDragEnded: onDragEnded
+            )
+        )
     }
 
     private var headerRow: some View {
@@ -66,7 +73,6 @@ struct FloatingWidgetView: View {
                 Spacer(minLength: 4)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(HUDDragArea(onDragStateChanged: onDragStateChanged))
 
             hudControls
         }
@@ -488,27 +494,56 @@ struct FloatingWidgetView: View {
 
 private struct HUDDragArea: NSViewRepresentable {
     var onDragStateChanged: ((Bool) -> Void)?
+    var onDragEnded: ((NSRect) -> Void)?
 
     func makeNSView(context: Context) -> HUDDragNSView {
         let view = HUDDragNSView()
         view.onDragStateChanged = onDragStateChanged
+        view.onDragEnded = onDragEnded
         return view
     }
 
     func updateNSView(_ nsView: HUDDragNSView, context: Context) {
         nsView.onDragStateChanged = onDragStateChanged
+        nsView.onDragEnded = onDragEnded
     }
 }
 
 private final class HUDDragNSView: NSView {
     var onDragStateChanged: ((Bool) -> Void)?
+    var onDragEnded: ((NSRect) -> Void)?
+
+    private var dragStartMouseLocation: NSPoint?
+    private var dragStartWindowOrigin: NSPoint?
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
 
     override func mouseDown(with event: NSEvent) {
+        guard let window else { return }
+        dragStartMouseLocation = NSEvent.mouseLocation
+        dragStartWindowOrigin = window.frame.origin
         onDragStateChanged?(true)
-        window?.performDrag(with: event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let window,
+              let startMouse = dragStartMouseLocation,
+              let startOrigin = dragStartWindowOrigin else { return }
+        let currentMouse = NSEvent.mouseLocation
+        let newOrigin = NSPoint(
+            x: startOrigin.x + (currentMouse.x - startMouse.x),
+            y: startOrigin.y + (currentMouse.y - startMouse.y)
+        )
+        window.setFrameOrigin(newOrigin)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        dragStartMouseLocation = nil
+        dragStartWindowOrigin = nil
+        if let window {
+            onDragEnded?(window.frame)
+        }
         onDragStateChanged?(false)
     }
 }

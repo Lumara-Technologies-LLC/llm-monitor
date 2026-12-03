@@ -8,6 +8,10 @@ import SwiftUI
 final class FloatingPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
 }
 
 @MainActor
@@ -99,6 +103,11 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
             viewModel: viewModel,
             onDragStateChanged: { [weak self] dragging in
                 self?.setDraggingHUD(dragging)
+            },
+            onDragEnded: { [weak self] frame in
+                self?.persistFrameWorkItem?.cancel()
+                self?.persistFrameWorkItem = nil
+                self?.persistFrame(frame)
             }
         )
         let hostingView = FirstMouseHostingView(rootView: rootView)
@@ -155,10 +164,15 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         updateOptionMonitors(enabled: viewModel.config.floatingWidgetClickThrough)
         applyClickThroughState()
 
-        let clamped = Self.clampFrame(panel.frame, visibleFrames: NSScreen.screens.map(\.visibleFrame))
-        if clamped != panel.frame {
+        let screens = NSScreen.screens
+        let adjusted = Self.ensureOnScreen(
+            panel.frame,
+            screenFrames: screens.map(\.frame),
+            visibleFrames: screens.map(\.visibleFrame)
+        )
+        if adjusted != panel.frame {
             isUpdatingFrame = true
-            panel.setFrame(clamped, display: true)
+            panel.setFrame(adjusted, display: true)
             isUpdatingFrame = false
         }
         if !panel.isVisible {
@@ -238,10 +252,15 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, let panel = self.panel else { return }
-                let clamped = Self.clampFrame(panel.frame, visibleFrames: NSScreen.screens.map(\.visibleFrame))
-                if clamped != panel.frame {
+                let screens = NSScreen.screens
+                let adjusted = Self.ensureOnScreen(
+                    panel.frame,
+                    screenFrames: screens.map(\.frame),
+                    visibleFrames: screens.map(\.visibleFrame)
+                )
+                if adjusted != panel.frame {
                     self.isUpdatingFrame = true
-                    panel.setFrame(clamped, display: true)
+                    panel.setFrame(adjusted, display: true)
                     self.isUpdatingFrame = false
                 }
             }
@@ -265,18 +284,23 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
             width: targetSize.width,
             height: targetSize.height
         )
-        let clamped = Self.clampFrame(candidate, visibleFrames: NSScreen.screens.map(\.visibleFrame))
+        let screens = NSScreen.screens
+        let targetFrame = Self.ensureOnScreen(
+            candidate,
+            screenFrames: screens.map(\.frame),
+            visibleFrames: screens.map(\.visibleFrame)
+        )
         isUpdatingFrame = true
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.22
             context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            panel.animator().setFrame(clamped, display: true)
+            panel.animator().setFrame(targetFrame, display: true)
         } completionHandler: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self, let panel = self.panel else { return }
                 self.isUpdatingFrame = false
                 panel.invalidateShadow()
-                self.persistFrame(clamped)
+                self.persistFrame(targetFrame)
             }
         }
     }
@@ -305,7 +329,9 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     }
 
     private static func initialPanelFrame(targetSize: NSSize) -> NSRect {
-        let visibleFrames = NSScreen.screens.map(\.visibleFrame)
+        let screens = NSScreen.screens
+        let screenFrames = screens.map(\.frame)
+        let visibleFrames = screens.map(\.visibleFrame)
         if let saved = UserDefaults.standard.string(forKey: frameDefaultsKey) {
             let parsed = NSRectFromString(saved)
             if parsed.width >= 180, parsed.height >= 80 {
@@ -315,11 +341,27 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
                     width: targetSize.width,
                     height: targetSize.height
                 )
-                return clampFrame(sized, visibleFrames: visibleFrames)
+                return ensureOnScreen(sized, screenFrames: screenFrames, visibleFrames: visibleFrames)
             }
         }
 
         return defaultTopRightFrame(size: targetSize, visibleFrames: visibleFrames)
+    }
+
+    private static func ensureOnScreen(
+        _ rect: NSRect,
+        screenFrames: [NSRect],
+        visibleFrames: [NSRect]
+    ) -> NSRect {
+        guard !screenFrames.isEmpty else { return rect }
+        let isReachable = screenFrames.contains { screen in
+            let overlap = screen.intersection(rect)
+            return !overlap.isNull && overlap.width >= 80 && overlap.height >= 40
+        }
+        if isReachable {
+            return rect
+        }
+        return clampFrame(rect, visibleFrames: visibleFrames)
     }
 
     private static func defaultTopRightFrame(size: NSSize, visibleFrames: [NSRect]) -> NSRect {
