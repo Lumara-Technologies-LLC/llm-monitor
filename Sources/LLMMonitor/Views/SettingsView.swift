@@ -103,6 +103,25 @@ struct SettingsView: View {
 
     @State private var saveStatusMessage: String?
     @State private var showResetConfirmation: Bool = false
+    @State private var copiedSetupPrompt: Bool = false
+    @State private var copiedPromptResetTask: Task<Void, Never>?
+    @State private var showSetupPromptPreview: Bool = false
+
+    private static let aiSetupPrompt: String = """
+    Help me set up LLMMonitor on my Mac.
+
+    1. Read my existing config at ~/Library/Application Support/LLMMonitor/config.json (if present) and preserve any working settings.
+    2. Check which local LLM runtimes are running on localhost (Ollama on :11434, LM Studio on :1234, llama.cpp/OpenAI-compatible servers) and ask me for any remote GPU or LLM server URLs on my LAN or Tailscale (vLLM, TabbyAPI, Ollama, LiteLLM/gateway, NVIDIA DCGM/Prometheus /metrics, or a Fleet Dashboard).
+    3. Test each candidate endpoint with read-only HTTP GET requests (/v1/models, /api/tags, /metrics, /api/nodes, or /health) before adding it. Never read or store API keys, .env files, tokens, or auth.json.
+    4. Optionally ask for my local electricity rate in cents/kWh (default 16.84) for GPU power cost estimates.
+    5. Update ~/Library/Application Support/LLMMonitor/config.json using only valid LLMMonitor fields:
+       - fleetDashboardURL (optional string)
+       - customEndpoints: array of { "id": "<UUID>", "name": "<label>", "kind": "<kind>", "baseURL": "http(s)://...", "enabled": true }
+       - Valid kind values: fleetDashboard, gateway, openAICompatible, ollama, vllm, prometheusGPU, hermesDashboard, healthJSON
+       - electricityRateCentsPerKWh (number, 0 to 500)
+       - showFloatingWidgetOnLaunch, floatingWidgetCompact, floatingWidgetClickThrough, enableQuotaAlerts, enableThermalAlerts (booleans)
+    6. Summarize what you connected and remind me to click Refresh (or relaunch LLMMonitor) so the new endpoints appear immediately.
+    """
 
     init(viewModel: MonitorViewModel) {
         self.viewModel = viewModel
@@ -560,8 +579,87 @@ struct SettingsView: View {
 
     // MARK: - GPU Fleet & Nodes Pane
 
+    private var aiSetupCard: some View {
+        SectionCard(
+            title: "Quick Setup with Your AI Assistant",
+            subtitle: "Paste into Claude Code, Codex, Cursor, or OpenCode to auto-configure config.json",
+            icon: "sparkles",
+            accent: Color(red: 0.48, green: 0.42, blue: 0.96),
+            trailing: AnyView(
+                HStack(spacing: 6) {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            showSetupPromptPreview.toggle()
+                        }
+                    } label: {
+                        Text(showSetupPromptPreview ? "Hide" : "Preview")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(
+                                Capsule(style: .continuous)
+                                    .fill(Color.primary.opacity(0.06))
+                            )
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(Self.aiSetupPrompt, forType: .string)
+                        copiedSetupPrompt = true
+                        copiedPromptResetTask?.cancel()
+                        copiedPromptResetTask = Task {
+                            try? await Task.sleep(for: .seconds(2))
+                            guard !Task.isCancelled else { return }
+                            copiedSetupPrompt = false
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: copiedSetupPrompt ? "checkmark" : "doc.on.doc")
+                                .font(.system(size: 10, weight: .semibold))
+                            Text(copiedSetupPrompt ? "Copied" : "Copy Prompt")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .foregroundStyle(copiedSetupPrompt ? Theme.coolEnd : .white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4.5)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(copiedSetupPrompt ? Theme.coolEnd.opacity(0.16) : Color(red: 0.48, green: 0.42, blue: 0.96))
+                        )
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Copy the guided setup prompt to your clipboard")
+                }
+            )
+        ) {
+            if showSetupPromptPreview {
+                Text(Self.aiSetupPrompt)
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(Color.primary.opacity(0.045))
+                    )
+            } else {
+                Text("Detects local runtimes, tests your remote GPU or LLM endpoints read-only, and writes a valid config.json without reading API keys.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
     private var fleetPane: some View {
         VStack(alignment: .leading, spacing: 14) {
+            aiSetupCard
+
             SectionCard(
                 title: "Primary Fleet Dashboard (Optional)",
                 subtitle: "Aggregated multi-host GPU & routing API",
