@@ -10,7 +10,7 @@ struct VendorStyle: Sendable {
 enum Theme {
     static let cornerRadius: CGFloat = 14
     static let smallCornerRadius: CGFloat = 10
-    static let cardPadding: CGFloat = 12
+    static let cardPadding: CGFloat = 13
 
     // Accent palette
     static let coolStart = Color(red: 0.14, green: 0.72, blue: 0.94)
@@ -472,8 +472,8 @@ enum Formatters {
         switch tab {
         case .overview: return "Overview"
         case .local: return "Local"
-        case .remote: return "GPUs & Fleet"
-        case .cloud: return "Limits & Cloud"
+        case .remote: return "Fleet"
+        case .cloud: return "Cloud"
         }
     }
 
@@ -500,10 +500,16 @@ enum Formatters {
 
     static func quotaWindowBadge(for quota: CloudQuotaWindow, now: Date = Date()) -> QuotaWindowBadge {
         let combined = "\(quota.windowLabel) \(quota.label) \(quota.limitId)".lowercased()
+        let tokens = combined.split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        let joinedTokens = tokens.joined(separator: " ")
 
-        if combined.contains("5h") || combined.contains("5-hour") || combined.contains("5 hour")
-            || combined.contains("five_hour") || combined.contains("five-hour")
-            || combined.contains("session") {
+        func containsWholePhrase(_ phrase: String) -> Bool {
+            (" " + joinedTokens + " ").contains(" " + phrase + " ")
+        }
+
+        if containsWholePhrase("5h") || containsWholePhrase("5 hour") || containsWholePhrase("5 hours")
+            || containsWholePhrase("five hour") || combined.contains("five_hour")
+            || combined.contains("five-hour") || containsWholePhrase("session") {
             return QuotaWindowBadge(
                 shortCode: "5H",
                 fullLabel: "5-Hour",
@@ -513,9 +519,22 @@ enum Formatters {
             )
         }
 
-        if combined.contains("7d") || combined.contains("7-day") || combined.contains("7 day")
-            || combined.contains("seven_day") || combined.contains("seven-day")
-            || combined.contains("week") {
+        if containsWholePhrase("24h") || containsWholePhrase("24 hour") || containsWholePhrase("24 hours")
+            || containsWholePhrase("1d") || containsWholePhrase("1 day")
+            || containsWholePhrase("one day") || combined.contains("one_day")
+            || combined.contains("daily") || containsWholePhrase("today") {
+            return QuotaWindowBadge(
+                shortCode: "24H",
+                fullLabel: "Daily",
+                icon: "sun.max.fill",
+                color: Color(red: 0.12, green: 0.72, blue: 0.64),
+                sortRank: 0
+            )
+        }
+
+        if containsWholePhrase("7d") || containsWholePhrase("7 day") || containsWholePhrase("7 days")
+            || containsWholePhrase("seven day") || combined.contains("seven_day")
+            || combined.contains("seven-day") || combined.contains("week") {
             return QuotaWindowBadge(
                 shortCode: "7D",
                 fullLabel: "Weekly",
@@ -525,7 +544,8 @@ enum Formatters {
             )
         }
 
-        if combined.contains("30d") || combined.contains("month") || combined.contains("billing") {
+        if containsWholePhrase("30d") || containsWholePhrase("30 day") || containsWholePhrase("30 days")
+            || combined.contains("month") || combined.contains("billing") {
             return QuotaWindowBadge(
                 shortCode: "30D",
                 fullLabel: "Monthly",
@@ -535,14 +555,10 @@ enum Formatters {
             )
         }
 
-        if combined.contains("24h") || combined.contains("daily") || combined.contains("1d") || combined.contains("today") {
-            return QuotaWindowBadge(
-                shortCode: "24H",
-                fullLabel: "Daily",
-                icon: "sun.max.fill",
-                color: Color(red: 0.12, green: 0.72, blue: 0.64),
-                sortRank: 0
-            )
+        // Preserve any other explicit reported duration (for example "3 Day", "12 Hour", "15 Min")
+        // instead of overriding it with time-until-reset heuristics.
+        if let parsed = parseExplicitDuration(from: quota.windowLabel) ?? parseExplicitDuration(from: quota.label) {
+            return parsed
         }
 
         if let resetsAt = quota.resetsAt {
@@ -592,6 +608,64 @@ enum Formatters {
             icon: "gauge.with.dots.needle.67percent",
             color: .secondary,
             sortRank: 3
+        )
+    }
+
+    static func shouldShowSecondaryQuotaLabel(_ rawLabel: String, badge: QuotaWindowBadge) -> Bool {
+        let normalized = rawLabel.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalized.isEmpty else { return false }
+        let redundant: Set<String> = [
+            badge.shortCode.lowercased(),
+            badge.fullLabel.lowercased(),
+            "5-hour", "5 hour", "5h", "5h session", "5-hour session", "session",
+            "7-day", "7 day", "7d", "weekly", "7d weekly", "7-day weekly",
+            "monthly", "30d", "30-day", "30 day",
+            "daily", "24h", "24-hour", "24 hour", "1d", "1-day", "1 day"
+        ]
+        return !redundant.contains(normalized)
+    }
+
+    private static func parseExplicitDuration(from raw: String) -> QuotaWindowBadge? {
+        let lower = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !lower.isEmpty else { return nil }
+        let pattern = #"\b(\d+)\s*(day|days|d|hour|hours|hr|hrs|h|min|mins|minute|minutes|m)\b"#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: lower, range: NSRange(lower.startIndex..., in: lower)),
+              let countRange = Range(match.range(at: 1), in: lower),
+              let unitRange = Range(match.range(at: 2), in: lower),
+              let count = Int(lower[countRange]),
+              count > 0 else {
+            return nil
+        }
+
+        let unit = String(lower[unitRange])
+        if unit.hasPrefix("d") {
+            let label = count == 1 ? "Daily" : "\(count)-Day"
+            let code = count == 1 ? "24H" : "\(count)D"
+            return QuotaWindowBadge(
+                shortCode: code,
+                fullLabel: label,
+                icon: count == 1 ? "sun.max.fill" : "calendar",
+                color: count == 1 ? Color(red: 0.12, green: 0.72, blue: 0.64) : Color(red: 0.54, green: 0.36, blue: 0.96),
+                sortRank: count == 1 ? 0 : 1
+            )
+        }
+        if unit.hasPrefix("h") {
+            let label = count == 24 ? "Daily" : "\(count)-Hour"
+            return QuotaWindowBadge(
+                shortCode: "\(count)H",
+                fullLabel: label,
+                icon: count == 24 ? "sun.max.fill" : "clock.fill",
+                color: count == 24 ? Color(red: 0.12, green: 0.72, blue: 0.64) : Color(red: 0.10, green: 0.56, blue: 0.96),
+                sortRank: 0
+            )
+        }
+        return QuotaWindowBadge(
+            shortCode: "\(count)M",
+            fullLabel: "\(count)-Min",
+            icon: "clock.fill",
+            color: Color(red: 0.10, green: 0.56, blue: 0.96),
+            sortRank: 0
         )
     }
 }
@@ -798,14 +872,14 @@ extension View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         self
             .background(
-                shape.fill(Color(nsColor: .controlBackgroundColor).opacity(0.62))
+                shape.fill(Color(nsColor: .controlBackgroundColor).opacity(0.56))
             )
             .overlay(
                 shape.strokeBorder(
                     LinearGradient(
                         colors: [
-                            Color.white.opacity(0.22),
-                            Color.primary.opacity(0.06)
+                            Color.white.opacity(0.16),
+                            Color.primary.opacity(0.05)
                         ],
                         startPoint: .top,
                         endPoint: .bottom
@@ -1108,16 +1182,7 @@ struct QuotaProgressRow: View {
     }
 
     private func shouldShowSecondaryLabel(_ rawLabel: String, badge: Formatters.QuotaWindowBadge) -> Bool {
-        let normalized = rawLabel.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !normalized.isEmpty else { return false }
-        let redundant: Set<String> = [
-            badge.shortCode.lowercased(),
-            badge.fullLabel.lowercased(),
-            "5-hour", "5 hour", "5h", "5h session", "5-hour session", "session",
-            "7-day", "7 day", "7d", "weekly", "7d weekly", "7-day weekly",
-            "monthly", "30d", "30-day", "daily", "24h"
-        ]
-        return !redundant.contains(normalized)
+        Formatters.shouldShowSecondaryQuotaLabel(rawLabel, badge: badge)
     }
 }
 

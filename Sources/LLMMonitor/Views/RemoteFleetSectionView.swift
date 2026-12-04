@@ -221,10 +221,10 @@ struct RemoteFleetSectionView: View {
                                 )
                                 kpiMini(
                                     icon: "dollarsign.circle.fill",
-                                    text: "\(PowerCostCalculator.formatHourly(powerCost.usdPerHour)) · \(PowerCostCalculator.formatDaily(powerCost.usdPerDay)) · \(PowerCostCalculator.formatMonthly(powerCost.usdPerMonth))",
+                                    text: "\(PowerCostCalculator.formatHourly(powerCost.usdPerHour)) · \(PowerCostCalculator.formatMonthly(powerCost.usdPerMonth))",
                                     color: Theme.coolEnd
                                 )
-                                .help("Live fleet power cost @ \(String(format: "%.2f", config.electricityRateCentsPerKWh))¢/kWh")
+                                .help("\(PowerCostCalculator.formatDaily(powerCost.usdPerDay)) @ \(String(format: "%.2f", config.electricityRateCentsPerKWh))¢/kWh")
                             }
                         }
                     }
@@ -233,11 +233,14 @@ struct RemoteFleetSectionView: View {
 
             Divider().opacity(0.35)
 
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 kpiItem(label: "24h Req", value: "\(remote.requests24h)")
-                kpiItem(label: "7d Req", value: "\(remote.requests7d)")
-                kpiItem(label: "24h In", value: Formatters.tokens(remote.inputTokens24h))
-                kpiItem(label: "24h Out", value: Formatters.tokens(remote.outputTokens24h))
+                    .help("7d total: \(remote.requests7d) requests")
+                kpiItem(
+                    label: "24h Tokens",
+                    value: Formatters.tokens(remote.inputTokens24h + remote.outputTokens24h)
+                )
+                .help("In: \(Formatters.tokens(remote.inputTokens24h)) · Out: \(Formatters.tokens(remote.outputTokens24h))")
                 kpiItem(
                     label: "Success",
                     value: remote.successRatePct.map { Formatters.percent($0, decimals: 1) } ?? "--"

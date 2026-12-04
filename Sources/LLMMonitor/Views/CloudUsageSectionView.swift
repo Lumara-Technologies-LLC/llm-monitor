@@ -100,18 +100,12 @@ struct CloudUsageSectionView: View {
 
     private var modelLimitsHeroCard: some View {
         SectionCard(
-            title: "Model Limits & Quotas",
+            title: "Model Quotas",
             subtitle: providersWithQuotas.isEmpty
                 ? "No active quota windows"
                 : "\(providersWithQuotas.count) providers · \(totalQuotaWindows) windows",
             icon: "gauge.with.dots.needle.67percent",
-            accent: Theme.coolStart,
-            trailing: AnyView(
-                HStack(spacing: 4) {
-                    windowLegendPill(code: "5H", label: "Session", color: Color(red: 0.10, green: 0.56, blue: 0.96))
-                    windowLegendPill(code: "7D", label: "Weekly", color: Color(red: 0.54, green: 0.36, blue: 0.96))
-                }
-            )
+            accent: Theme.coolStart
         ) {
             if providersWithQuotas.isEmpty {
                 Text("No active subscription or rate-limit windows found in local tool telemetry yet.")
@@ -228,10 +222,6 @@ struct CloudUsageSectionView: View {
                         Capsule(style: .continuous)
                             .fill(Color.primary.opacity(0.055))
                     )
-                    .overlay(
-                        Capsule(style: .continuous)
-                            .strokeBorder(Theme.color(for: provider.health).opacity(0.22), lineWidth: 0.6)
-                    )
                     .help(providerChipTooltip(provider))
                 }
             }
@@ -272,25 +262,6 @@ struct CloudUsageSectionView: View {
                         ForEach(visibleModels) { row in
                             modelRow(row, isNonCloud: false)
                         }
-
-                        if cloudModels.count > 5 && !showAllCloudModels {
-                            Button {
-                                withAnimation(.easeInOut(duration: 0.18)) {
-                                    showAllCloudModels = true
-                                }
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Text("Show all (\(cloudModels.count))")
-                                        .font(.caption2.weight(.medium))
-                                    Image(systemName: "chevron.down")
-                                        .font(.system(size: 9, weight: .semibold))
-                                }
-                                .foregroundStyle(Theme.coolStart)
-                                .padding(.top, 2)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                        }
                     }
 
                     if !selfHostedToolModels.isEmpty {
@@ -303,7 +274,7 @@ struct CloudUsageSectionView: View {
                             HStack(spacing: 6) {
                                 Image(systemName: showSelfHostedToolRows ? "chevron.down" : "chevron.right")
                                     .font(.caption2)
-                                Text("Non-Cloud Tool Calls Excluded from KPIs (\(selfHostedToolModels.count))")
+                                Text("Local & Fleet Tool Calls (\(selfHostedToolModels.count))")
                                     .font(.caption2.weight(.medium))
                                 Spacer()
                             }
@@ -321,18 +292,6 @@ struct CloudUsageSectionView: View {
                 }
             }
         }
-    }
-
-    private func windowLegendPill(code: String, label: String, color: Color) -> some View {
-        Text("\(code) \(label)")
-            .font(.system(size: 9, weight: .bold, design: .rounded))
-            .foregroundStyle(color)
-            .padding(.horizontal, 5.5)
-            .padding(.vertical, 2)
-            .background(
-                Capsule(style: .continuous)
-                    .fill(color.opacity(0.13))
-            )
     }
 
     private func resolvedProviderName(_ provider: CloudProviderSummary) -> String {

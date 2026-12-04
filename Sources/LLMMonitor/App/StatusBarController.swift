@@ -4,22 +4,31 @@ import Observation
 import SwiftUI
 
 @MainActor
-final class StatusBarController: NSObject, NSPopoverDelegate {
+private final class StatusPopoverPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
+@MainActor
+final class StatusBarController: NSObject {
+    private static let popoverSize = NSSize(width: 540, height: 660)
+
     private let viewModel: MonitorViewModel
     private let onOpenSettings: () -> Void
     private let onPopOut: () -> Void
     private let onQuit: () -> Void
 
     private let statusItem: NSStatusItem
-    private let popover: NSPopover
     private let cachedIcon: NSImage?
     private let statusFont: NSFont
+    private var popoverPanel: StatusPopoverPanel?
     private var isStopped = false
     private var lastRenderedTitle: String?
     private var lastRenderedCritical: Bool?
     private var globalClickMonitor: Any?
     private var localEventMonitor: Any?
-    private var resignActiveObserver: NSObjectProtocol?
+    private var activeSpaceObserver: NSObjectProtocol?
+    private var screenParametersObserver: NSObjectProtocol?
 
     init(
         viewModel: MonitorViewModel,
@@ -32,7 +41,6 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         self.onPopOut = onPopOut
         self.onQuit = onQuit
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        self.popover = NSPopover()
         self.statusFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
 
         if let baseImage = NSImage(systemSymbolName: "cpu.fill", accessibilityDescription: "LLMMonitor") {
@@ -47,16 +55,12 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         super.init()
 
         configureStatusItem()
-        configurePopover()
         observeViewModel()
     }
 
     func stop() {
         isStopped = true
-        removePopoverDismissObservers()
-        popover.performClose(nil)
-        popover.contentViewController = nil
-        viewModel.setPopoverVisible(false)
+        closePopover()
     }
 
     private func configureStatusItem() {
@@ -70,34 +74,54 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         updateButtonAppearance()
     }
 
-    private func configurePopover() {
-        popover.contentSize = NSSize(width: 540, height: 660)
-        // Use .applicationDefined with passive monitors instead of .transient so
-        // outside clicks pass straight through to other apps without being swallowed,
-        // and the popover never gets stuck open on another monitor.
-        popover.behavior = .applicationDefined
-        popover.animates = true
-        popover.delegate = self
-    }
-
-    private func makePopoverContentViewController() -> NSViewController {
+    private func makePopoverContentView() -> NSView {
         let rootView = DashboardView(
             viewModel: viewModel,
             onOpenSettings: { [weak self] in
-                self?.popover.performClose(nil)
+                self?.closePopover()
                 self?.onOpenSettings()
             },
             onQuit: { [weak self] in
-                self?.popover.performClose(nil)
+                self?.closePopover()
                 self?.onQuit()
             },
             onPopOut: { [weak self] in
-                self?.popover.performClose(nil)
+                self?.closePopover()
                 self?.onPopOut()
             },
             isPopOutWindow: false
         )
-        return NSHostingController(rootView: rootView)
+
+        let hostingView = FirstMouseHostingView(rootView: rootView)
+        hostingView.wantsLayer = true
+        hostingView.layer?.backgroundColor = NSColor.clear.cgColor
+
+        let containerRect = NSRect(origin: .zero, size: Self.popoverSize)
+        if #available(macOS 26.0, *) {
+            let glassView = NSGlassEffectView(frame: containerRect)
+            glassView.style = .regular
+            glassView.cornerRadius = 16
+            glassView.contentView = hostingView
+            return glassView
+        } else {
+            let effectView = NSVisualEffectView(frame: containerRect)
+            effectView.material = .popover
+            effectView.blendingMode = .behindWindow
+            effectView.state = .active
+            effectView.wantsLayer = true
+            effectView.layer?.cornerRadius = 16
+            effectView.layer?.masksToBounds = true
+
+            hostingView.translatesAutoresizingMaskIntoConstraints = false
+            effectView.addSubview(hostingView)
+            NSLayoutConstraint.activate([
+                hostingView.leadingAnchor.constraint(equalTo: effectView.leadingAnchor),
+                hostingView.trailingAnchor.constraint(equalTo: effectView.trailingAnchor),
+                hostingView.topAnchor.constraint(equalTo: effectView.topAnchor),
+                hostingView.bottomAnchor.constraint(equalTo: effectView.bottomAnchor)
+            ])
+            return effectView
+        }
     }
 
     private func observeViewModel() {
@@ -148,12 +172,6 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         }
     }
 
-    func popoverDidClose(_ notification: Notification) {
-        removePopoverDismissObservers()
-        popover.contentViewController = nil
-        viewModel.setPopoverVisible(false)
-    }
-
     @objc
     private func handleStatusItemClick(_ sender: NSStatusBarButton) {
         let event = NSApp.currentEvent
@@ -169,24 +187,73 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     }
 
     private func togglePopover(relativeTo button: NSStatusBarButton) {
-        if popover.isShown {
+        if popoverPanel != nil {
             closePopover()
         } else {
-            if popover.contentViewController == nil {
-                popover.contentViewController = makePopoverContentViewController()
-            }
-            viewModel.setPopoverVisible(true)
-            NSApp.activate()
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            popover.contentViewController?.view.window?.makeKey()
-            installPopoverDismissObservers()
+            openPopover(relativeTo: button)
         }
+    }
+
+    private func openPopover(relativeTo button: NSStatusBarButton) {
+        let anchorRect = button.window.map {
+            $0.convertToScreen(button.convert(button.bounds, to: nil))
+        } ?? NSRect(x: 0, y: 0, width: 40, height: 24)
+
+        let targetScreen = NSScreen.screens.first(where: { $0.frame.intersects(anchorRect) })
+            ?? button.window?.screen
+            ?? NSScreen.main
+        let visibleFrame = targetScreen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let frame = Self.popoverFrame(for: anchorRect, panelSize: Self.popoverSize, visibleFrame: visibleFrame)
+
+        let panel = StatusPopoverPanel(
+            contentRect: frame,
+            styleMask: [.nonactivatingPanel, .borderless],
+            backing: .buffered,
+            defer: false
+        )
+        panel.level = .statusBar
+        panel.collectionBehavior = [.moveToActiveSpace, .transient, .ignoresCycle, .fullScreenAuxiliary]
+        panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false
+        panel.isMovableByWindowBackground = false
+        panel.backgroundColor = .clear
+        panel.isOpaque = false
+        panel.hasShadow = true
+        panel.contentView = makePopoverContentView()
+
+        self.popoverPanel = panel
+        viewModel.setPopoverVisible(true)
+        panel.orderFrontRegardless()
+        panel.makeKey()
+        installPopoverDismissObservers()
+    }
+
+    private static func popoverFrame(
+        for anchorRect: NSRect,
+        panelSize: NSSize,
+        visibleFrame: NSRect
+    ) -> NSRect {
+        let minX = visibleFrame.minX + 8
+        let maxX = max(minX, visibleFrame.maxX - panelSize.width - 8)
+        let x = min(max(anchorRect.midX - panelSize.width / 2, minX), maxX)
+
+        let minY = visibleFrame.minY + 8
+        let maxY = max(minY, visibleFrame.maxY - panelSize.height - 4)
+        let y = min(max(anchorRect.minY - panelSize.height - 6, minY), maxY)
+
+        return NSRect(origin: NSPoint(x: x, y: y), size: panelSize)
     }
 
     private func closePopover() {
         removePopoverDismissObservers()
-        guard popover.isShown else { return }
-        popover.performClose(nil)
+        if let panel = popoverPanel {
+            popoverPanel = nil
+            panel.ignoresMouseEvents = true
+            panel.orderOut(nil)
+            panel.contentView = nil
+            panel.close()
+        }
+        viewModel.setPopoverVisible(false)
     }
 
     private func installPopoverDismissObservers() {
@@ -195,6 +262,10 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         globalClickMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown]
         ) { [weak self] _ in
+            guard let self else { return }
+            if let btnWin = self.statusItem.button?.window, btnWin.frame.contains(NSEvent.mouseLocation) {
+                return
+            }
             Task { @MainActor [weak self] in
                 self?.closePopover()
             }
@@ -203,7 +274,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         localEventMonitor = NSEvent.addLocalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .keyDown]
         ) { [weak self] event in
-            guard let self, self.popover.isShown else { return event }
+            guard let self, let panel = self.popoverPanel else { return event }
             if event.type == .keyDown {
                 if event.keyCode == 53 {
                     self.closePopover()
@@ -211,19 +282,27 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
                 }
                 return event
             }
-            let popoverWindow = self.popover.contentViewController?.view.window
-            let statusButtonWindow = self.statusItem.button?.window
             if let targetWindow = event.window,
-               targetWindow !== popoverWindow,
-               targetWindow !== statusButtonWindow,
+               targetWindow !== panel,
+               targetWindow !== self.statusItem.button?.window,
                targetWindow.level.rawValue <= NSWindow.Level.floating.rawValue {
                 self.closePopover()
             }
             return event
         }
 
-        resignActiveObserver = NotificationCenter.default.addObserver(
-            forName: NSApplication.didResignActiveNotification,
+        activeSpaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.closePopover()
+            }
+        }
+
+        screenParametersObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
@@ -242,9 +321,13 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
             NSEvent.removeMonitor(localEventMonitor)
             self.localEventMonitor = nil
         }
-        if let resignActiveObserver {
-            NotificationCenter.default.removeObserver(resignActiveObserver)
-            self.resignActiveObserver = nil
+        if let activeSpaceObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(activeSpaceObserver)
+            self.activeSpaceObserver = nil
+        }
+        if let screenParametersObserver {
+            NotificationCenter.default.removeObserver(screenParametersObserver)
+            self.screenParametersObserver = nil
         }
     }
 
@@ -287,9 +370,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         quitItem.target = self
         menu.addItem(quitItem)
 
-        statusItem.menu = menu
-        button.performClick(nil)
-        statusItem.menu = nil
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 4), in: button)
     }
 
     @objc

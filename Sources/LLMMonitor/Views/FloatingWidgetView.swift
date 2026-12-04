@@ -4,6 +4,8 @@ import SwiftUI
 
 struct FloatingWidgetView: View {
     @Bindable var viewModel: MonitorViewModel
+    var onDragStateChanged: ((Bool) -> Void)? = nil
+    var onDragEnded: ((NSRect) -> Void)? = nil
 
     private var snapshot: TelemetrySnapshot { viewModel.snapshot }
     private var isCompact: Bool { viewModel.config.floatingWidgetCompact }
@@ -25,6 +27,12 @@ struct FloatingWidgetView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(
+            HUDDragArea(
+                onDragStateChanged: onDragStateChanged,
+                onDragEnded: onDragEnded
+            )
+        )
     }
 
     private var headerRow: some View {
@@ -48,10 +56,23 @@ struct FloatingWidgetView: View {
                         .foregroundStyle(.tertiary)
                 }
 
+                if viewModel.config.floatingWidgetClickThrough {
+                    Text("⌥ move")
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(Color.primary.opacity(0.07))
+                        )
+                        .opacity(0.75)
+                        .lineLimit(1)
+                }
+
                 Spacer(minLength: 4)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(HUDDragArea())
 
             hudControls
         }
@@ -65,7 +86,7 @@ struct FloatingWidgetView: View {
             hudControlButton(
                 symbol: viewModel.config.floatingWidgetClickThrough ? "cursorarrow.slash" : "cursorarrow",
                 help: viewModel.config.floatingWidgetClickThrough
-                    ? "Click-Through Enabled (unlock from menu bar or Settings)"
+                    ? "Click-Through Enabled (hold ⌥ Option to move or click HUD)"
                     : "Enable Click-Through (clicks pass straight through HUD)"
             ) {
                 viewModel.setFloatingWidgetClickThrough(!viewModel.config.floatingWidgetClickThrough)
@@ -225,7 +246,7 @@ struct FloatingWidgetView: View {
                 )
             }
 
-            Divider().opacity(0.32)
+            Divider().opacity(0.22)
 
             // Visual GPU Fleet Micro-Grid
             VStack(alignment: .leading, spacing: 5) {
@@ -300,7 +321,7 @@ struct FloatingWidgetView: View {
 
             // Open AI Apps Pill Row (when any are open)
             if !openAIApps.isEmpty {
-                Divider().opacity(0.32)
+                Divider().opacity(0.22)
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 5) {
@@ -329,7 +350,7 @@ struct FloatingWidgetView: View {
                 }
             }
 
-            Divider().opacity(0.32)
+            Divider().opacity(0.22)
 
             // Best Route Now + Top 5 Provider Limits
             VStack(alignment: .leading, spacing: 4.5) {
@@ -377,7 +398,7 @@ struct FloatingWidgetView: View {
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 } else {
-                    ForEach(topProviderQuotas.prefix(5)) { quota in
+                    ForEach(topProviderQuotas.prefix(4)) { quota in
                         let used = quota.status == .exhausted ? 1.0 : (quota.usedFraction ?? 0)
                         let color = Theme.color(for: quota.status, usedFraction: quota.usedFraction)
                         let remText = Formatters.remainingText(status: quota.status, usedFraction: quota.usedFraction)
@@ -472,18 +493,57 @@ struct FloatingWidgetView: View {
 }
 
 private struct HUDDragArea: NSViewRepresentable {
+    var onDragStateChanged: ((Bool) -> Void)?
+    var onDragEnded: ((NSRect) -> Void)?
+
     func makeNSView(context: Context) -> HUDDragNSView {
-        HUDDragNSView()
+        let view = HUDDragNSView()
+        view.onDragStateChanged = onDragStateChanged
+        view.onDragEnded = onDragEnded
+        return view
     }
 
-    func updateNSView(_ nsView: HUDDragNSView, context: Context) {}
+    func updateNSView(_ nsView: HUDDragNSView, context: Context) {
+        nsView.onDragStateChanged = onDragStateChanged
+        nsView.onDragEnded = onDragEnded
+    }
 }
 
 private final class HUDDragNSView: NSView {
+    var onDragStateChanged: ((Bool) -> Void)?
+    var onDragEnded: ((NSRect) -> Void)?
+
+    private var dragStartMouseLocation: NSPoint?
+    private var dragStartWindowOrigin: NSPoint?
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
 
     override func mouseDown(with event: NSEvent) {
-        window?.performDrag(with: event)
+        guard let window else { return }
+        dragStartMouseLocation = NSEvent.mouseLocation
+        dragStartWindowOrigin = window.frame.origin
+        onDragStateChanged?(true)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let window,
+              let startMouse = dragStartMouseLocation,
+              let startOrigin = dragStartWindowOrigin else { return }
+        let currentMouse = NSEvent.mouseLocation
+        let newOrigin = NSPoint(
+            x: startOrigin.x + (currentMouse.x - startMouse.x),
+            y: startOrigin.y + (currentMouse.y - startMouse.y)
+        )
+        window.setFrameOrigin(newOrigin)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        dragStartMouseLocation = nil
+        dragStartWindowOrigin = nil
+        if let window {
+            onDragEnded?(window.frame)
+        }
+        onDragStateChanged?(false)
     }
 }

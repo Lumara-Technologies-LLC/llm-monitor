@@ -326,7 +326,7 @@ struct SettingsView: View {
                 .buttonStyle(.plain)
             }
             .padding(.horizontal, 20)
-            .padding(.top, 26)
+            .padding(.top, 30)
             .padding(.bottom, 12)
 
             Divider().opacity(0.35)
@@ -412,7 +412,7 @@ struct SettingsView: View {
 
                     Toggle("Show Floating HUD on Launch", isOn: $draft.showFloatingWidgetOnLaunch)
                     Toggle("Compact 3-Row Floating HUD", isOn: $draft.floatingWidgetCompact)
-                    Toggle("Click-Through Floating HUD (ignore mouse clicks)", isOn: $draft.floatingWidgetClickThrough)
+                    Toggle("Click-Through Floating HUD (hold ⌥ Option to move)", isOn: $draft.floatingWidgetClickThrough)
                     Toggle("Floating HUD Currently Visible", isOn: $viewModel.isFloatingWidgetVisible)
                 }
                 .font(.callout)

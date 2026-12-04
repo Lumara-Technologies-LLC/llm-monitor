@@ -53,7 +53,7 @@ struct DashboardView: View {
             Divider().opacity(0.35)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 11) {
+                VStack(alignment: .leading, spacing: 12) {
                     switch viewModel.selectedTab {
                     case .overview:
                         overviewContent
@@ -73,7 +73,7 @@ struct DashboardView: View {
                         CloudUsageSectionView(cloud: snapshot.cloud, config: viewModel.config)
                     }
                 }
-                .padding(14)
+                .padding(15)
             }
         }
         .frame(
@@ -122,7 +122,11 @@ struct DashboardView: View {
                         HStack(spacing: 4) {
                             Image(systemName: status.icon)
                                 .font(.system(size: 9, weight: .semibold))
-                            Text(configuredCount > 0 ? "\(status.label) · \(onlineCount)/\(configuredCount)" : status.label)
+                            Text(
+                                configuredCount > 0 && onlineCount < configuredCount
+                                    ? "\(status.label) · \(onlineCount)/\(configuredCount)"
+                                    : status.label
+                            )
                                 .font(.caption2.weight(.semibold))
                                 .monospacedDigit()
                             Image(systemName: showSourcesDetails ? "chevron.up" : "chevron.down")
@@ -453,20 +457,16 @@ struct DashboardView: View {
         let runnerUp = summary.runnersUp.first
         let hasSavings = summary.estimatedLocalFleetSavingsUSD24h >= 0.05
 
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(accent.opacity(0.16))
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(accent)
-                }
-                .frame(width: 24, height: 24)
+                Image(systemName: "sparkles")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(accent)
+                    .frame(width: 18)
 
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 5) {
-                        Text("Best Now")
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text("Best")
                             .font(.system(size: 9.5, weight: .bold))
                             .textCase(.uppercase)
                             .foregroundStyle(accent)
@@ -498,28 +498,22 @@ struct DashboardView: View {
                         HStack(spacing: 6) {
                             if let runnerUp {
                                 Text("Next: \(runnerUp.title)")
-                                    .font(.system(size: 10, weight: .medium))
+                                    .font(.caption2)
                                     .foregroundStyle(.secondary)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 1)
-                                    .background(
-                                        Capsule(style: .continuous)
-                                            .fill(Color.primary.opacity(0.06))
-                                    )
                                     .lineLimit(1)
                                     .help("\(runnerUp.title) · \(runnerUp.detail)")
                             }
 
+                            if runnerUp != nil && hasSavings {
+                                Text("·")
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                            }
+
                             if hasSavings {
                                 Text("Est. \(Formatters.currency(summary.estimatedLocalFleetSavingsUSD24h)) saved/24h")
-                                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                                    .font(.caption2.monospacedDigit().weight(.medium))
                                     .foregroundStyle(Theme.coolEnd)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 1)
-                                    .background(
-                                        Capsule(style: .continuous)
-                                            .fill(Theme.coolEnd.opacity(0.13))
-                                    )
                                     .lineLimit(1)
                                     .help("Estimated 24h cloud cost avoided by local and GPU fleet tokens")
                             }
@@ -833,20 +827,28 @@ struct DashboardView: View {
         let totalActive = openAIApps.count + onlineLocalRuntimes.count + serverProcesses.count
 
         return SectionCard(
-            title: "Open AI Apps & Local Runtimes",
-            subtitle: totalActive > 0 ? "\(totalActive) active on this Mac" : "Idle",
+            title: "Active on This Mac",
+            subtitle: totalActive > 0 ? "\(totalActive) running" : "Idle",
             icon: "app.badge.checkmark.fill",
             accent: Theme.coolEnd,
             trailing: AnyView(
-                Button("Local") {
+                Button {
                     viewModel.selectedTab = .local
+                } label: {
+                    HStack(spacing: 3) {
+                        Text("Local")
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 8.5, weight: .semibold))
+                    }
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .contentShape(Rectangle())
                 }
-                .font(.caption2.weight(.medium))
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
             )
         ) {
             if totalActive == 0 {
-                Text("No local AI apps or inference servers detected right now.")
+                Text("No local AI apps or inference servers detected.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
@@ -864,9 +866,6 @@ struct DashboardView: View {
                                     .font(.system(size: 9.5, weight: .bold, design: .rounded))
                                     .monospacedDigit()
                                     .foregroundStyle(.secondary)
-                                    .padding(.horizontal, 4)
-                                    .padding(.vertical, 0.5)
-                                    .background(Capsule(style: .continuous).fill(Color.primary.opacity(0.08)))
                             }
                         }
                         .padding(.horizontal, 8)
@@ -874,10 +873,6 @@ struct DashboardView: View {
                         .background(
                             Capsule(style: .continuous)
                                 .fill(Theme.color(for: .online).opacity(0.10))
-                        )
-                        .overlay(
-                            Capsule(style: .continuous)
-                                .strokeBorder(Theme.color(for: .online).opacity(0.24), lineWidth: 0.75)
                         )
                         .help("PID \(app.id): \(app.command)")
                     }
@@ -900,11 +895,7 @@ struct DashboardView: View {
                         .padding(.vertical, 4)
                         .background(
                             Capsule(style: .continuous)
-                                .fill(Theme.coolStart.opacity(0.12))
-                        )
-                        .overlay(
-                            Capsule(style: .continuous)
-                                .strokeBorder(Theme.coolStart.opacity(0.26), lineWidth: 0.75)
+                                .fill(Theme.coolStart.opacity(0.11))
                         )
                         .help(runtime.endpoint)
                     }
@@ -942,16 +933,24 @@ struct DashboardView: View {
         let totalTokens = cloud.totalInputTokens24h + cloud.totalOutputTokens24h
 
         return SectionCard(
-            title: "Model Limits & Quotas",
-            subtitle: "24h: \(cloud.totalRequests24h) req · \(Formatters.tokens(totalTokens)) tok · \(Formatters.currency(cloud.totalEstimatedCostUSD24h))",
+            title: "Model Quotas",
+            subtitle: "24h: \(Formatters.tokens(totalTokens)) tok · \(Formatters.currency(cloud.totalEstimatedCostUSD24h))",
             icon: "gauge.with.dots.needle.67percent",
             accent: Color(red: 0.48, green: 0.42, blue: 0.96),
             trailing: AnyView(
-                Button("View all limits") {
+                Button {
                     viewModel.selectedTab = .cloud
+                } label: {
+                    HStack(spacing: 3) {
+                        Text("All")
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 8.5, weight: .semibold))
+                    }
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .contentShape(Rectangle())
                 }
-                .font(.caption2.weight(.semibold))
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
             )
         ) {
             if providersWithQuotas.isEmpty {
@@ -997,6 +996,7 @@ struct DashboardView: View {
         let remainingLabel = Formatters.remainingText(status: primaryQuota.status, usedFraction: primaryQuota.usedFraction)
         let barFrac = primaryQuota.status == .exhausted ? 1.0 : (primaryQuota.usedFraction ?? 0)
         let pace = QuotaPaceAnalyzer.analyze(primaryQuota)
+        let winBadge = Formatters.quotaWindowBadge(for: primaryQuota)
         let displayName = provider.displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? Formatters.providerDisplayName(provider.id)
             : provider.displayName
@@ -1008,7 +1008,7 @@ struct DashboardView: View {
                 HStack(spacing: 7) {
                     VendorBadgeView(providerID: provider.id, size: 20)
 
-                    VStack(alignment: .leading, spacing: 0.5) {
+                    VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 5) {
                             Text(displayName)
                                 .font(.caption.weight(.semibold))
@@ -1024,10 +1024,24 @@ struct DashboardView: View {
                         }
 
                         HStack(spacing: 5) {
-                            Text(primaryQuota.label)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
+                            Text("\(winBadge.shortCode) \(winBadge.fullLabel)")
+                                .font(.system(size: 9, weight: .bold, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(winBadge.color)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(
+                                    Capsule(style: .continuous)
+                                        .fill(winBadge.color.opacity(0.14))
+                                )
                                 .lineLimit(1)
+
+                            if Formatters.shouldShowSecondaryQuotaLabel(primaryQuota.label, badge: winBadge) {
+                                Text(primaryQuota.label)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
 
                             if let pace, pace.status != .unknown {
                                 let paceColor = Theme.color(for: pace.status)
