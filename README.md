@@ -106,6 +106,26 @@ bash scripts/build_app.sh
 open build/LLMMonitor.app
 ```
 
+### Quick Setup With Your AI Assistant
+
+Paste this prompt into Claude Code, Codex, Cursor, OpenCode, or Antigravity to auto-detect your local runtimes, probe your remote GPU/LLM endpoints safely, and write `~/Library/Application Support/LLMMonitor/config.json` (also available as a one-click copy button in **Settings -> Remote Fleet**):
+
+```text
+Help me set up LLMMonitor on my Mac.
+
+1. Read my existing config at ~/Library/Application Support/LLMMonitor/config.json (if present) and preserve any working settings.
+2. Check which local LLM runtimes are running on localhost (Ollama on :11434, LM Studio on :1234, llama.cpp/OpenAI-compatible servers) and ask me for any remote GPU or LLM server URLs on my LAN or Tailscale (vLLM, TabbyAPI, Ollama, LiteLLM/gateway, NVIDIA DCGM/Prometheus /metrics, or a Fleet Dashboard).
+3. Test each candidate endpoint with read-only HTTP GET requests (/v1/models, /api/tags, /metrics, /api/nodes, or /health) before adding it. Never read or store API keys, .env files, tokens, or auth.json.
+4. Optionally ask for my local electricity rate in cents/kWh (default 16.84) for GPU power cost estimates.
+5. Update ~/Library/Application Support/LLMMonitor/config.json using only valid LLMMonitor fields:
+   - fleetDashboardURL (optional string)
+   - customEndpoints: array of { "id": "<UUID>", "name": "<label>", "kind": "<kind>", "baseURL": "http(s)://...", "enabled": true }
+   - Valid kind values: fleetDashboard, gateway, openAICompatible, ollama, vllm, prometheusGPU, hermesDashboard, healthJSON
+   - electricityRateCentsPerKWh (number, 0 to 500)
+   - showFloatingWidgetOnLaunch, floatingWidgetCompact, floatingWidgetClickThrough, enableQuotaAlerts, enableThermalAlerts (booleans)
+6. Summarize what you connected and remind me to click Refresh (or relaunch LLMMonitor) so the new endpoints appear immediately.
+```
+
 ---
 
 ## Key Features
