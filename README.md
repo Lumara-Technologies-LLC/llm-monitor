@@ -12,8 +12,8 @@ Built in Swift 6 with SwiftUI, AppKit, and IOKit. Zero external SwiftPM dependen
 
 ### Menu Bar + Floating HUD
 - **Menu bar status item:** Compact live readout (`GPU%` and active GPUs/models) with `isVisible = true` and reliable popover click handling.
-- **Popover + pop-out dashboard:** Overview, Local, GPUs & Fleet (expanded 2-column GPU tiles), and Limits & Cloud tabs, plus an optional resizable pop-out macOS window and a **Best Route Now** advisor (`RouteAdvisor`) estimating 24h local/fleet savings.
-- **Floating HUD panel:** Non-activating translucent overlay (`FloatingPanelController`) with persistent position, GPU sparkline, visual per-GPU micro-grid, open AI apps strip, model limits, compact 3-row mode, and Click-Through HUD mode.
+- **Popover + pop-out dashboard:** Overview, Local, Fleet (expanded 2-column GPU tiles), and Cloud tabs, plus an optional resizable pop-out macOS window and a **Best Route Now** advisor (`RouteAdvisor`) estimating 24h local/fleet savings.
+- **Floating HUD panel:** Non-activating translucent overlay (`FloatingPanelController`) with free multi-monitor dragging and persistent exact placement, GPU sparkline, visual per-GPU micro-grid, open AI apps strip, model limits, compact 3-row mode, and optional Click-Through HUD mode.
 - **Power cost & proactive alerts:** Configurable electricity rate (`electricityRateCentsPerKWh`, default `16.84` cents/kWh) via `PowerCostCalculator` (`$/hr`, `$/day`, `$/mo`), `QuotaPaceAnalyzer` (`On pace` / `Hot` early-cap markers), and `AlertEngine` + `AlertNotifier` notifications for quota resets, 80%/100% quota thresholds, and GPU thermals >= 82 C.
 - **Efficient polling:** `mtime`/size caching across session logs and config discovery, `Canvas`-rendered sparklines, macOS Low Power Mode interval scaling, and pause on sleep/hidden windows.
 
@@ -36,7 +36,7 @@ Built in Swift 6 with SwiftUI, AppKit, and IOKit. Zero external SwiftPM dependen
 ## Install
 
 ### Prebuilt Binary (Apple Silicon, macOS 14+)
-1. Download `LLMMonitor-v1.3.1-macos-arm64.dmg` (or `.zip`) from [llm-monitor.lumaratechnologies.com](https://llm-monitor.lumaratechnologies.com) or the [latest GitHub Release](https://github.com/Lumara-Technologies-LLC/llm-monitor/releases/latest).
+1. Download `LLMMonitor-v1.3.2-macos-arm64.dmg` (or `.zip`) from [llm-monitor.lumaratechnologies.com](https://llm-monitor.lumaratechnologies.com) or the [latest GitHub Release](https://github.com/Lumara-Technologies-LLC/llm-monitor/releases/latest).
 2. Drag `LLMMonitor.app` to `/Applications`.
 3. Because release builds are currently ad-hoc signed rather than Apple Developer notarized, clear quarantine on first launch:
 
