@@ -22,6 +22,7 @@ LLMMonitor is a native macOS Swift 6 / SwiftUI / AppKit / IOKit menu bar app and
 | SwiftUI views | `Sources/LLMMonitor/Views/` | `DashboardView`, `LocalSectionView`, `RemoteFleetSectionView`, `CloudUsageSectionView`, `FloatingWidgetView`, `SettingsView`, `Theme` (`QuotaWindowBadge`) |
 | Tests | `Tests/LLMMonitorTests/` | XCTest suites (`AllowlistPolicyTests`, `AppleSiliconAndLocalTests`, `CloudUsageCollectorTests`, `EndpointProbeServiceTests`, `MonitorCoordinatorTests`, `RemoteFleetCollectorTests`, `SignatureFeaturesTests`) and `Mocks/MockTransports.swift` |
 | Build & release | `scripts/build_app.sh`, `scripts/package_release.sh` | Release `.app` bundle + ad-hoc codesign, `.zip`/`.dmg` packaging, and SHA-256 sums |
+| Docs & CI | `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, `docs/`, `.github/` | Architecture and endpoint docs, release history, security policy, PR/issue templates, and macOS `swift test` CI workflow |
 | Download site | `site/` | Static Cloudflare Pages site (`index.html`, `styles.css`, `demo.js`, `scene.js`, `og-image.png`, `favicon.svg`, `apple-touch-icon.png`) |
 
 ## Verified local commands
